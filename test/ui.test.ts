@@ -168,5 +168,22 @@ const opts = { concurrency: 4, timeout: 240000 };
     await p.locator('#shelfGroups [data-id=bw]').click(); await p.locator('#scrub').focus(); await p.keyboard.press('End'); await still(); assert.equal(await name(), 'Tri-X 400'); await p.mouse.click(x, y); await shut(); assert.equal(await chosen(), 'Kodak Tri-X 400'); // a tap on the front film loads it
     await p.locator('#shelves [data-id=fav]').click(); assert.ok(await p.locator('.frame[title="Fuji Astia 100F"]').isVisible()); await p.keyboard.press('Control+z'); assert.equal(await chosen(), 'Kodak Portra 800'); await done();
   });
+  job('stepping through a roll: buttons, keys, quick presses, ends, swipe', async () => {
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); c.setDefaultTimeout(SLOW); const p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); assert.ok(!(await p.locator('#next').isVisible()));
+    const raw = await jpegs(p, [[1500, 1000, '#a33'], [1500, 1000, '#3a3'], [1500, 1000, '#33a'], [1500, 1000, '#aa3']]); await p.locator('#file').setInputFiles(raw.map((r, i) => ({ name: `P${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(r, 'base64') }))); await p.waitForFunction(() => /Cuộn film có 4 kiểu/.test(document.querySelector('#toast')!.textContent!));
+    const at = (n: number) => p.waitForFunction((n) => document.querySelector('#fileName')!.textContent === `P${n}.jpg` && document.querySelector('#toRoll')!.textContent === `Cuộn film ${n}/4`, n);
+    await p.locator('.shot').first().tap(); await at(1); assert.ok(await p.locator('#prev').isDisabled()); await p.locator('#next').tap(); await at(2); await p.keyboard.press('PageDown'); await p.keyboard.press('PageDown'); await at(4); assert.ok(await p.locator('#next').isDisabled()); await p.keyboard.press('PageUp'); await at(3);
+    const swipe = (from: number, to: number) => p.evaluate(([from, to]) => { const s = document.querySelector('#stage')!, r = s.getBoundingClientRect(), y = r.top + r.height / 2; s.setPointerCapture = () => {}; for (const [t, x] of [['pointerdown', from], ['pointermove', (from + to) / 2], ['pointermove', to], ['pointerup', to]] as const) s.dispatchEvent(new PointerEvent(t, { pointerId: 9, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })); }, [from, to]);
+    await swipe(100, 300); await at(2); await swipe(300, 100); await at(3); await p.locator('#actual').tap(); await swipe(300, 100); await p.waitForTimeout(300); await at(3); // zoomed in, a drag moves the photo
+    await p.locator('#toRoll').tap(); await p.locator('#rollClear').tap(); assert.ok(!(await p.locator('#next').isVisible())); assert.equal(await p.locator('#toRoll').textContent(), 'Cuộn film'); assert.deepEqual(errs, []); await c.close();
+  });
+  job('no grain: smooth picture, stays off through film changes and reload', async () => {
+    const { p, done } = await page(), pick = (id: string) => p.locator(`#grains [data-id=${id}]`), v = async () => +(await p.locator('#grain').inputValue()); await open(p, 'grey.png', png(400, 300, () => [128, 128, 128]), /Đã mở/); await film(p, 'Kodak Tri-X 400'); const full = await v();
+    const spread = async () => { const d = PNG.sync.read((await save(p, '#savePhoto')).data).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); } return hi - lo; };
+    const rough = await spread(); await pick('soft').click(); const soft = await spread(); assert.ok(soft > 0 && soft < rough, `${soft} ${rough}`); await pick('off').click(); assert.equal(await spread(), 0);
+    await film(p, 'Không dùng film'); await film(p, 'Ilford Delta 3200'); assert.equal(await v(), 0); await p.reload(); assert.equal(await pick('off').getAttribute('aria-checked'), 'true'); assert.equal(await v(), 0);
+    await pick('film').click(); assert.ok((await v()) > full); await p.keyboard.press('Control+z'); assert.equal(await v(), 0); assert.equal(await pick('off').getAttribute('aria-checked'), 'true');
+    await set(p, { grain: 11 }); assert.equal(await p.locator('#grains [aria-checked=true]').count(), 0); await film(p, 'Kodak Tri-X 400'); assert.equal(await v(), 11); await done();
+  });
 
 test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });

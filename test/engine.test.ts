@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import fs
 import { deltaE2000, labToSrgb, oklabToSrgb, srgbToLab, srgbToOklab, type RGB } from '../src/engine/color.ts';
 import { FILMS, filmFn, filmById } from '../src/engine/film.ts';
 import { bake, parseCube, sample, writeCube } from '../src/engine/lut.ts';
-import { applyGain, bakeFull, colourFn, fullFn, gains, neutral, sanitize, toneFn, type Look } from '../src/engine/look.ts';
+import { applyGain, bakeFull, colourFn, fullFn, gains, neutral, sanitize, toneFn, withGrain, type Look } from '../src/engine/look.ts';
 import { cleanExif, embeddedJpegs, insertExif, readExif } from '../src/engine/files.ts';
 
 const grid = (n: number) => { const o: RGB[] = []; for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) o.push([r / (n - 1), g / (n - 1), b / (n - 1)]); return o; };
@@ -67,6 +67,11 @@ test('look files are sanitised', () => {
   const l = sanitize({ film: 'kodak-gold-200', strength: 9999, contrast: 'x', temp: NaN, mixer: [[1, 2]], junk: 1 });
   assert.equal(l.strength, 100); assert.equal(l.contrast, 0); assert.equal(l.temp, 0); assert.deepEqual(l.mixer[0], [1, 2, 0]); assert.equal(l.mixer.length, 8); assert.ok(!('junk' in l));
   for (const x of [null, 3, [], 'a']) assert.deepEqual(sanitize(x), neutral());
+});
+test('grain choice: follows the film, softer, off or own; older look files are understood', () => {
+  const at = (film: string, mode: 'film' | 'soft' | 'off' | 'own') => withGrain({ ...neutral(), film, grain: 77 }, mode).grain, d = filmById('kodak-tri-x-400')!.grain;
+  assert.deepEqual([at('kodak-tri-x-400', 'film'), at('kodak-tri-x-400', 'off'), at('kodak-tri-x-400', 'own')], [d, 0, 77]); assert.ok(at('kodak-tri-x-400', 'soft') > 0 && at('kodak-tri-x-400', 'soft') < d / 2);
+  const old = (grain: number) => sanitize({ film: 'kodak-tri-x-400', grain }); assert.deepEqual([old(d).grainMode, old(0).grainMode, old(5).grainMode, old(5).grain], ['film', 'off', 'own', 5]); assert.equal(sanitize({ grainMode: 'x' }).grainMode, 'film'); assert.equal(sanitize({ film: 'kodak-tri-x-400', grainMode: 'off', grain: 50 }).grain, 0);
 });
 test('EXIF and RAW preview handling', () => {
   // little-endian TIFF: orientation 6 and a link to a thumbnail IFD

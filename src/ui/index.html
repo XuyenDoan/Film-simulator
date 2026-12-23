@@ -19,6 +19,7 @@
 <main id="stage" aria-label="Ảnh đang chỉnh">
   <canvas id="view"></canvas><canvas id="around" aria-hidden="true"></canvas>
   <button id="toRoll">Cuộn film</button><button id="toCrop">Cắt, xoay</button>
+  <button id="prev" class="step" aria-label="Ảnh trước" title="Ảnh trước (Page Up)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button id="next" class="step" aria-label="Ảnh tiếp theo" title="Ảnh tiếp theo (Page Down)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   <div id="split" role="slider" tabindex="0" aria-label="Vạch so sánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><i></i></div>
   <div id="viewTools"><button id="fit">Vừa khung</button><button id="actual">100%</button><button id="compare" aria-pressed="false">So sánh</button><button id="hold">Giữ xem gốc</button></div>
   <p id="note" hidden></p>

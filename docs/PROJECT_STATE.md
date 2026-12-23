@@ -9,7 +9,7 @@ Tạo màu film cho ảnh JPEG/NEF (máy chính: Nikon Z50II), dùng trên máy 
 ## Hiện tại
 
 - Bản có thay đổi ứng dụng gần nhất: **version 5**, commit `9a45173` (các bản sau chỉ đổi ghi chú). Kiểm tra 2026-12-23 18:24: link công khai trả đúng file, trùng SHA-256 với bản build trên máy.
-- Bản tiếp theo gồm cắt/xoay, film yêu thích và kệ film: người dùng đã duyệt commit và push vào `main` ngày 2026-12-23. Xem GitHub Actions/Releases để biết bản đang chạy.
+- `1eb07e0` (cắt/xoay, film yêu thích, kệ film) đã lên web và khớp bản build. Bản sau nó thêm chuyển ảnh trong cuộn và chọn hạt. Xem GitHub Actions/Releases để biết bản đang chạy.
 - Tự triển khai hoạt động: push vào `main` → test → release → máy chủ tải về, khoảng 3–4 phút.
 - Máy đã khởi động lại lúc 18:18 ngày 2026-12-23; web và tunnel đều tự lên lại.
 
@@ -20,6 +20,7 @@ Tạo màu film cho ảnh JPEG/NEF (máy chính: Nikon Z50II), dùng trên máy 
 - Khung film 35mm/Polaroid/viền trắng, ngày chụp, dòng máy và thông số từ EXIF.
 - Lưu ảnh trực tiếp trên Android.
 - Cắt/xoay (`src/engine/crop.ts`, `src/ui/crop.ts`) và film yêu thích.
+- Chọn hạt (theo film, nhẹ, không hạt, tự đặt; `grainMode` trong `look.ts`) và chuyển ảnh trước/sau trong cuộn.
 - Kệ film (`src/ui/shelf.ts`, `src/ui/canister.ts`): vỏ cuộn film tự vẽ, lăn theo tay, thò ra khung film có ảnh đang mở.
 
 ## Chưa kiểm chứng

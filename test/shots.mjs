@@ -13,7 +13,7 @@ await Promise.all(Object.entries(sizes).map(async ([n, [width, height]]) => {
       if (document.documentElement.scrollWidth > W) out.push('page wider than screen ' + document.documentElement.scrollWidth);
       const s = document.querySelector('#stage').getBoundingClientRect(); if (s.height < H * 0.3) out.push('photo area only ' + Math.round(s.height));
       for (const e of document.querySelectorAll('header button,#tabs button,#viewTools button,#canister,#toRoll,#toCrop,#rollBar button,.mark')) if (seen(e)) { const q = e.getBoundingClientRect(); if (q.left < 0 || q.right > W + 0.5 || q.bottom > H + 0.5) out.push('off screen: ' + e.textContent + e.id); if (e.scrollWidth > e.clientWidth + 1) out.push('text cut: ' + e.textContent); if (q.height < 40) out.push('small target: ' + e.textContent); }
-      const want = { film: 'strength', light: 'exposure', colour: 'temp', texture: 'grain', frame: 'frames', mine: 'lookName' }[tab], c = document.getElementById(want), cr = c.getBoundingClientRect(), pr = document.querySelector('#panel').getBoundingClientRect(); if (!c.offsetParent || cr.top < pr.top || cr.bottom > pr.bottom + 1) out.push('control not visible: ' + want);
+      const want = { film: 'strength', light: 'exposure', colour: 'temp', texture: 'grains', frame: 'frames', mine: 'lookName' }[tab], c = document.getElementById(want), cr = c.getBoundingClientRect(), pr = document.querySelector('#panel').getBoundingClientRect(); if (!c.offsetParent || cr.top < pr.top || cr.bottom > pr.bottom + 1) out.push('control not visible: ' + want);
       for (const e of document.querySelectorAll('header button')) if (e.offsetHeight > 46) out.push('button text wraps: ' + e.textContent);
       for (const e of document.querySelectorAll('.frame b')) if (e.offsetParent && e.scrollWidth > e.clientWidth + 1) out.push('film name cut: ' + e.textContent);
       const pn = document.querySelector('#panel'); if (pn.scrollWidth > pn.clientWidth) out.push('panel scrolls sideways');
@@ -22,7 +22,7 @@ await Promise.all(Object.entries(sizes).map(async ([n, [width, height]]) => {
     if (r.length) { bad++; console.log(n, tab, r); }
   };
   await check('film'); await p.screenshot({ path: `${dir}/${n}.png` });
-  if (await p.locator('#tabs').isVisible()) for (const [i, t] of ['light', 'colour', 'texture', 'frame', 'mine'].entries()) { await p.locator('#tabs button').nth(i + 1).tap(); await p.waitForTimeout(150); await check(t); if (n === 'phone' || n === 'sideways') await p.screenshot({ path: `${dir}/${n}-${t}.png` }); }
+  if (await p.locator('#tabs').isVisible()) for (const [i, t] of ['texture', 'light', 'colour', 'frame', 'mine'].entries()) { await p.locator('#tabs button').nth(i + 1).tap(); await p.waitForTimeout(150); await check(t); if (n === 'phone' || n === 'sideways') await p.screenshot({ path: `${dir}/${n}-${t}.png` }); }
   // the film shelf
   if (await p.locator('#tabs').isVisible()) await p.locator('#tabs button').first().tap();
   await p.locator('#canister').click(); await p.locator('#shelfBox').waitFor(); await p.waitForTimeout(1200); await p.screenshot({ path: `${dir}/${n}-shelf.png` });
@@ -39,6 +39,8 @@ await Promise.all(Object.entries(sizes).map(async ([n, [width, height]]) => {
   await p.locator('#file').setInputFiles(Array.from({ length: 36 }, (_, i) => ({ name: `DSC_${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(pics[i % 5 === 3 ? 1 : 0], 'base64') }))); await p.waitForFunction(() => document.querySelectorAll('.shot').length === 36);
   await p.locator('.mark').nth(1).click(); if (mobile) await p.locator('#tabs button').first().tap(); await p.waitForTimeout(900); await p.screenshot({ path: `${dir}/${n}-roll.png` });
   const wide = await p.evaluate(() => { const r = document.querySelector('#roll'), out = []; if (r.scrollWidth > r.clientWidth) out.push('roll scrolls sideways'); if (document.querySelector('#rollBar').offsetHeight > 100) out.push('roll bar too tall'); for (const e of document.querySelectorAll('#rollBar button')) if (e.offsetParent && e.getBoundingClientRect().right > innerWidth) out.push('off screen ' + e.textContent); return out; }); if (wide.length) { bad++; console.log(n, 'roll', wide); }
+  await p.locator('.shot').nth(1).click(); await p.locator('#next').waitFor(); await p.waitForFunction(() => /2\/36/.test(document.querySelector('#toRoll').textContent)); await p.waitForTimeout(500); await p.screenshot({ path: `${dir}/${n}-step.png` });
+  const nav = await p.evaluate(() => { const box = (i) => document.getElementById(i).getBoundingClientRect(), s = box('stage'), out = []; for (const i of ['prev', 'next']) { const q = box(i); if (q.left < s.left - 0.5 || q.right > s.right + 0.5) out.push('off stage: ' + i); for (const o of ['toRoll', 'toCrop', 'viewTools']) { const w = box(o); if (q.left < w.right && w.left < q.right && q.top < w.bottom && w.top < q.bottom) out.push(i + ' covers ' + o); } } if (box('toRoll').right > box('toCrop').left) out.push('top buttons overlap'); return out; }); if (nav.length) { bad++; console.log(n, 'steps', nav); }
   if (errs.length) { bad++; console.log(n, 'errors', errs); }
   await c.close();
 }));

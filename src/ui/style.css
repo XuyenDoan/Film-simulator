@@ -24,6 +24,8 @@ h1{margin:0;font-size:22px;line-height:1;font-weight:800;font-stretch:75%;white-
 #around{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #toRoll{position:absolute;left:12px;top:12px;border:0;background:rgb(20 20 20/.78);color:#fff;font-size:14px;padding:0 12px}
 #toCrop{position:absolute;right:12px;top:12px;border:0;background:rgb(20 20 20/.78);color:#fff;font-size:14px;padding:0 12px}
+.step{position:absolute;z-index:1;top:50%;width:44px;height:64px;margin-top:-32px;padding:0;display:grid;place-items:center;border:0;background:rgb(20 20 20/.62);color:#fff;touch-action:manipulation}
+.step svg{width:26px}#prev{left:0;border-radius:0 4px 4px 0}#next{right:0;border-radius:4px 0 0 4px}
 #split{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;cursor:ew-resize;touch-action:none}
 #split::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#fff}
 #split i{position:absolute;left:7px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;background:#fff;border:1px solid var(--ink)}
@@ -98,8 +100,9 @@ h2{margin:0 0 6px;font-size:20px;line-height:1.1;font-weight:750;font-stretch:80
 #bands{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:4px 0 8px}
 #bands button{padding:0;border:0;border-radius:3px;background:var(--c);min-height:44px}
 #bands button[aria-checked=true]{box-shadow:0 0 0 2px var(--table),0 0 0 5px var(--ink)}
+#grains{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 6px}#grains button{padding:0 4px;font-size:15px}
 #frames{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 6px}
-#frames button[aria-checked=true]{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:650}
+#frames button[aria-checked=true],#grains button[aria-checked=true]{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:650}
 .check input[type=date]{width:auto;height:44px;margin-left:auto;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--key);font-size:16px}
 .buttons{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .saveName{display:flex;gap:8px}

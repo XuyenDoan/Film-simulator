@@ -13,6 +13,7 @@ Thêm cắt/xoay ảnh, đánh dấu film yêu thích và kệ film có vỏ cu�
 
 - Kệ film: chỉ tham khảo ý tưởng từ ảnh chụp màn hình của NOVA, không chép mã hay hình. Nhãn tự vẽ bằng canvas, không dùng logo hay ảnh bao bì thật.
 - Dải ảnh thử được giữ lại vì so nhiều film nhanh hơn; vỏ film cạnh dải là film đang dùng và là nút mở kệ.
+- Lựa chọn hạt nằm trong `Look`, nên theo được Hoàn tác và file look. Mục hạt đưa lên ngay sau Film vì người dùng không tìm thấy nó ở chỗ cũ.
 
 ## Kết quả kiểm thử
 

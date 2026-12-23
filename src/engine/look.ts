@@ -2,6 +2,9 @@ import { clamp01, oklabToSrgb, srgbToOklab, toLinear, toSrgb, type RGB } from '.
 import { filmById, filmFn } from './film.ts';
 import { bake, sample, type Lut3D } from './lut.ts';
 
+/** Where the amount of grain comes from; it stays when the film changes. own: set by hand. */
+export const GRAIN_MODES = ['film', 'soft', 'off', 'own'] as const;
+export type GrainMode = (typeof GRAIN_MODES)[number];
 /** Every slider is an integer; 0 means "leave alone" except strength (100 = the whole film). */
 export interface Look {
   film: string; // film id, 'none', or 'cube:<id>'
@@ -9,7 +12,7 @@ export interface Look {
   exposure: number; contrast: number; highlights: number; shadows: number; fade: number; white: number;
   temp: number; tint: number; saturation: number;
   mixer: [number, number, number][]; // per band: hue, saturation, lightness
-  grain: number; grainSize: number; halation: number; halationSize: number;
+  grainMode: GrainMode; grain: number; grainSize: number; halation: number; halationSize: number;
 }
 
 export const BANDS = [
@@ -27,8 +30,14 @@ export type Slider = keyof typeof RANGES;
 
 export const neutral = (): Look => ({
   film: 'none', strength: 100, filmWb: true, exposure: 0, contrast: 0, highlights: 0, shadows: 0, fade: 0, white: 0,
-  temp: 0, tint: 0, saturation: 0, mixer: BANDS.map(() => [0, 0, 0]), grain: 0, grainSize: 35, halation: 0, halationSize: 40,
+  temp: 0, tint: 0, saturation: 0, mixer: BANDS.map(() => [0, 0, 0]), grainMode: 'film', grain: 0, grainSize: 35, halation: 0, halationSize: 40,
 });
+
+const filmGrain = (film: string) => filmById(film)?.grain ?? 0;
+/** The look with its grain worked out for its film. */
+export const withGrain = (l: Look, mode: GrainMode): Look => ({ ...l, grainMode: mode, grain: mode === 'film' ? filmGrain(l.film) : mode === 'soft' ? Math.round(filmGrain(l.film) * 0.4) : mode === 'off' ? 0 : l.grain });
+/** What a grain value set by hand means. */
+export const grainModeOf = (film: string, grain: number): GrainMode => (grain === filmGrain(film) ? 'film' : grain ? 'own' : 'off');
 
 /** A look from a file or from storage: unknown keys dropped, numbers forced into range. */
 export function sanitize(x: unknown): Look {
@@ -38,7 +47,8 @@ export function sanitize(x: unknown): Look {
   if (typeof o.film === 'string') l.film = o.film;
   if (typeof o.filmWb === 'boolean') l.filmWb = o.filmWb;
   if (Array.isArray(o.mixer)) l.mixer = BANDS.map((_, i) => [0, 1, 2].map((k) => num((o.mixer as number[][])[i]?.[k], -100, 100, 0)) as [number, number, number]);
-  return l;
+  const mode = GRAIN_MODES.find((m) => m === o.grainMode); // looks saved before there were modes have none
+  return mode ? withGrain(l, mode) : { ...l, grainMode: grainModeOf(l.film, l.grain) };
 }
 
 /** Linear-light gains: exposure x white balance (film's own + manual), brightness held while the colour shifts. */

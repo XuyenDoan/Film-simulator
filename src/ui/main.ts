@@ -1,7 +1,7 @@
 import { Renderer, type View } from '../engine/renderer.ts';
 import { FILMS, filmById, type Shelf } from '../engine/film.ts';
 import { parseCube, writeCube, type Lut3D } from '../engine/lut.ts';
-import { BANDS, bakeFull, fullFn, neutral, RANGES, sanitize, type Look, type Slider } from '../engine/look.ts';
+import { BANDS, bakeFull, fullFn, grainModeOf, neutral, RANGES, sanitize, withGrain, type GrainMode, type Look, type Slider } from '../engine/look.ts';
 import { insertExif, openPhoto, type Photo, type Shot } from '../engine/files.ts';
 import { active, captionOf, contactSheet, drawFinish, FRAMES, margins, RING, type Finish } from '../engine/finish.ts';
 import { cropSize, cutPhoto, isWhole, turnedSize, type Crop } from '../engine/crop.ts';
@@ -85,9 +85,9 @@ function zoomTo(z: number, x = stage.clientWidth / 2, y = stage.clientHeight / 2
   paint();
 }
 
-const fingers = new Map<number, { x: number; y: number }>(); let moved = false, lastTap = 0;
+const fingers = new Map<number, { x: number; y: number }>(); let moved = false, lastTap = 0, swipe: { x: number; y: number } | null = null;
 const local = (e: PointerEvent | WheelEvent) => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-stage.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('button,#split')) return; stage.setPointerCapture(e.pointerId); if (!fingers.size) moved = false; fingers.set(e.pointerId, local(e)); });
+stage.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('button,#split')) return; stage.setPointerCapture(e.pointerId); if (!fingers.size) moved = false; swipe = fingers.size || zoom || e.pointerType === 'mouse' ? null : local(e); fingers.set(e.pointerId, local(e)); });
 stage.addEventListener('pointermove', (e) => {
   const was = fingers.get(e.pointerId); if (!was) return;
   const now = local(e), other = [...fingers].find(([id]) => id !== e.pointerId)?.[1], z = zoom || fitZoom();
@@ -97,6 +97,7 @@ stage.addEventListener('pointermove', (e) => {
   fingers.set(e.pointerId, now); paint();
 });
 const lift = (e: PointerEvent) => {
+  if (swipe && e.type === 'pointerup' && !zoom) { const q = local(e), dx = q.x - swipe.x; if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(q.y - swipe.y)) void stepRoll(dx < 0 ? 1 : -1); } swipe = null;
   if (!fingers.delete(e.pointerId) || fingers.size || moved || e.type === 'pointercancel') return;
   const p = local(e); if (e.timeStamp - lastTap < 320) { zoomTo(zoom ? 0 : 1 / dpr(), p.x, p.y); lastTap = 0; } else lastTap = e.timeStamp;
 };
@@ -128,10 +129,9 @@ $('undo').onclick = undo; $('redo').onclick = redo;
 function setLook(l: Look) { look = known(l); commit(); syncAll(); refresh(); }
 function withFilm(id: string): Look {
   const from = filmById(look.film), to = filmById(id), l = { ...look, film: id, strength: 100 };
-  // grain and halation follow the film until the user sets their own
-  if (l.grain === (from?.grain ?? 0)) l.grain = to?.grain ?? 0;
+  // halation follows the film until the user sets their own; grain has its own choice for that
   if (l.halation === (from?.halation ?? 0)) l.halation = to?.halation ?? 0;
-  return l;
+  return withGrain(l, l.grainMode);
 }
 const chooseFilm = (id: string) => setLook(withFilm(id));
 
@@ -158,6 +158,11 @@ wbBox.onchange = () => { look = { ...look, filmWb: wbBox.checked }; commit(); re
 const wbRow = el('label', { className: 'check' }, wbBox, 'Dùng cân bằng trắng của film');
 syncs.push(() => { wbBox.checked = look.filmWb; const w = filmById(look.film)?.wb; wbRow.hidden = !w || !(w.temp || w.tint); });
 section('film', 'Film', plain('strength', 'Độ đậm của film', percent), wbRow, curve);
+const grains = el('div', { id: 'grains' }); grains.setAttribute('role', 'radiogroup'); grains.setAttribute('aria-label', 'Hạt film');
+for (const [id, t] of [['film', 'Theo film'], ['soft', 'Nhẹ'], ['off', 'Không hạt']] as [GrainMode, string][]) { const b = el('button', { textContent: t, onclick: () => setLook(withGrain(look, id)) }); b.dataset.id = id; b.setAttribute('role', 'radio'); grains.append(b); }
+syncs.push(() => { for (const b of grains.children as Iterable<HTMLElement>) b.setAttribute('aria-checked', String(b.dataset.id === look.grainMode)); });
+const grainRow = slider('grain', 'Độ hạt', RANGES.grain, () => look.grain, (v) => { look = { ...look, grain: v, grainMode: grainModeOf(look.film, v) }; for (const b of grains.children as Iterable<HTMLElement>) b.setAttribute('aria-checked', String(b.dataset.id === look.grainMode)); }, () => filmById(look.film)?.grain ?? 0, percent);
+section('texture', 'Hạt film và quầng sáng', grains, grainRow, plain('grainSize', 'Cỡ hạt', percent), plain('halation', 'Halation (quầng đỏ quanh đèn)', percent, () => filmById(look.film)?.halation ?? 0), plain('halationSize', 'Độ rộng quầng', percent), el('p', { className: 'hint', textContent: 'Lựa chọn hạt được giữ khi bạn đổi film. Bấm 100% để thấy đúng hạt film. Khi thu nhỏ ảnh, hạt mịn sẽ hòa vào nhau.' }));
 section('light', 'Ánh sáng', plain('exposure', 'Phơi sáng', (v) => (v > 0 ? '+' : '') + (v / 100).toFixed(2).replace('.', ',') + ' EV'), plain('contrast', 'Tương phản'), plain('highlights', 'Vùng sáng'), plain('shadows', 'Vùng tối'), plain('fade', 'Đen phai'), plain('white', 'Trắng dịu'));
 const bands = el('div', { id: 'bands' }); bands.setAttribute('role', 'radiogroup'); bands.setAttribute('aria-label', 'Dải màu cần chỉnh');
 BANDS.forEach((b, i) => { const n = el('button', { title: b.name, onclick: () => { band = i; syncAll(); } }); n.style.setProperty('--c', b.css); n.setAttribute('role', 'radio'); n.setAttribute('aria-label', b.name); bands.append(n); });
@@ -165,7 +170,6 @@ const bandHint = el('p', { className: 'hint' });
 syncs.push(() => { [...bands.children].forEach((n, i) => n.setAttribute('aria-checked', String(i === band))); bandHint.textContent = `Đang chỉnh dải màu: ${BANDS[band].name.toLowerCase()}`; });
 const mix = (k: 0 | 1 | 2, id: string, label: string) => slider(id, label, [-100, 100], () => look.mixer[band][k], (v) => { const m = look.mixer.map((x) => [...x]) as Look['mixer']; m[band][k] = v; look = { ...look, mixer: m }; }, () => 0);
 section('colour', 'Màu sắc', plain('temp', 'Nhiệt độ màu', undefined, undefined, 'linear-gradient(90deg,#4a7fd0,#a9a9a9,#e0982f)'), plain('tint', 'Sắc lục / hồng', undefined, undefined, 'linear-gradient(90deg,#4b9b4b,#a9a9a9,#c659a5)'), plain('saturation', 'Độ rực'), bands, bandHint, mix(0, 'mixHue', 'Đổi sắc'), mix(1, 'mixSat', 'Độ rực của dải'), mix(2, 'mixLight', 'Độ sáng của dải'));
-section('texture', 'Chất film', plain('grain', 'Hạt film', percent, () => filmById(look.film)?.grain ?? 0), plain('grainSize', 'Cỡ hạt', percent), plain('halation', 'Halation (quầng đỏ quanh đèn)', percent, () => filmById(look.film)?.halation ?? 0), plain('halationSize', 'Độ rộng quầng', percent), el('p', { className: 'hint', textContent: 'Bấm 100% để thấy đúng hạt film. Khi thu nhỏ ảnh, hạt mịn sẽ hòa vào nhau.' }));
 
 const kinds = el('div', { id: 'frames' }); kinds.setAttribute('role', 'radiogroup'); kinds.setAttribute('aria-label', 'Khung ảnh');
 const setFinish = (f: Partial<Finish>) => { finish = { ...finish, ...f }; storeFinish(finish); syncAll(); paint(); };
@@ -192,7 +196,7 @@ section('mine', 'Look của tôi', el('div', { className: 'saveName' }, nameBox,
   el('p', { className: 'hint', textContent: 'LUT .cube cần là loại dùng cho ảnh thường (sRGB/Rec.709). LUT cho V-Log hay N-Log sẽ ra màu sai.' }));
 drawMine();
 
-const TABS = [['film', 'Film'], ['light', 'Ánh sáng'], ['colour', 'Màu'], ['texture', 'Hạt'], ['frame', 'Khung'], ['mine', 'Của tôi']];
+const TABS = [['film', 'Film'], ['texture', 'Hạt'], ['light', 'Ánh sáng'], ['colour', 'Màu'], ['frame', 'Khung'], ['mine', 'Của tôi']];
 for (const [id, t] of TABS) $('tabs').append(el('button', { textContent: t, onclick: () => showTab(id) }));
 function showTab(id: string) { document.body.dataset.tab = id; [...$('tabs').children].forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i][0] === id))); $('panel').scrollTop = 0; if (id === 'film') { drawCurve(); showChosen(); } }
 
@@ -332,7 +336,18 @@ document.addEventListener('paste', (e) => { dropFiles(e.clipboardData?.files); }
 interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; canvas: HTMLCanvasElement }
 const ROLL = 36; let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
 const lab = () => (darkroom ??= new Renderer(document.createElement('canvas'))); // its own renderer, so the photo on the stage stays put
-function showRoll(on: boolean) { $('roll').hidden = !on; if (on) { drawRoll(); printRoll(); } }
+/** Going through the roll one photo at a time. `heading`: the photo being opened, so quick presses count on from it. */
+let heading: RollShot | null = null;
+async function stepRoll(d: number) {
+  const at = roll.indexOf((heading ?? current)!), s = roll[at + d]; if (at < 0 || !s || !$('roll').hidden) return;
+  heading = s; syncSteps(); await open(s.file, at + d + 1, s); if (heading === s) { heading = null; syncSteps(); }
+}
+function syncSteps() {
+  const at = roll.indexOf((heading ?? current)!), prev = $<HTMLButtonElement>('prev'), next = $<HTMLButtonElement>('next'); prev.hidden = next.hidden = at < 0 || roll.length < 2;
+  prev.disabled = at <= 0; next.disabled = at >= roll.length - 1; $('toRoll').textContent = at < 0 ? 'Cuộn film' : `Cuộn film ${at + 1}/${roll.length}`;
+}
+$('prev').onclick = () => void stepRoll(-1); $('next').onclick = () => void stepRoll(1);
+function showRoll(on: boolean) { $('roll').hidden = !on; syncSteps(); if (on) { drawRoll(); printRoll(); } }
 /** Read the photos one by one and keep only a small copy of each. */
 async function loadRoll(files: File[], add: boolean) {
   const turn = ++rollTurn, room = ROLL - (add ? roll.length : 0), images = files.filter((f) => !/\.(cube|json|txt)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
@@ -477,6 +492,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); } else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'o') { e.preventDefault(); $('file').click(); } else if (mod && k === 's') { e.preventDefault(); $('save').click(); }
+  else if ((e.key === 'PageUp' || e.key === 'PageDown') && roll.length && $('roll').hidden) { e.preventDefault(); void stepRoll(e.key === 'PageUp' ? -1 : 1); }
   else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target as Element).matches('input,select,#split')) {
     e.preventDefault(); const ids = [...frames].filter(([, b]) => !b.parentElement!.hidden).map(([id]) => id), i = ids.indexOf(look.film) + (e.key === 'ArrowLeft' ? -1 : 1); if (ids[i]) chooseFilm(ids[i]);
   }

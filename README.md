@@ -13,9 +13,13 @@ Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` tr�
 
 Bấm cuộn film cạnh dải ảnh thử để mở **kệ film**. Vuốt, lăn chuột, dùng phím mũi tên hoặc thanh trượt để đổi cuộn; cuộn ở giữa thò ra một khung film có ảnh của bạn với màu film đó. Bấm **Lắp film này**, bấm thẳng vào cuộn, hoặc Enter để dùng. Nhãn cuộn film do dự án tự vẽ, không phải bao bì thật; tên film thuộc về hãng sản xuất.
 
+## Hạt film
+
+Mục **Hạt** có ba lựa chọn: **Theo film**, **Nhẹ**, **Không hạt**; hoặc kéo thanh **Độ hạt** để tự đặt. Lựa chọn được giữ khi đổi film.
+
 ## Cuộn film, khung và ngày tháng
 
-- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng. **Lưu** ra từng tấm hoặc cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
+- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. **Lưu** ra từng tấm hoặc cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
 - **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
 
 ## Cắt, xoay và film yêu thích
