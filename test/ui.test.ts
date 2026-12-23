@@ -73,5 +73,14 @@ const opts = { concurrency: 4, timeout: 240000 };
     r.write('II'); r.writeUInt16LE(42, 2); r.writeUInt32LE(8, 4); r.writeUInt16LE(2, 8); tag(10, 0x112, 3, 6); tag(22, 0x14a, 4, 40); r.writeUInt16LE(2, 40); tag(42, 0x201, 4, 100); tag(54, 0x202, 4, jpg.length); jpg.copy(r, 100);
     await open(p, 'DSC.NEF', r, /200 × 300/); await done();
   });
+  job('phones: Android downloads the photo, iPhone and iPad get the share sheet', async () => {
+    const agents = { android: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36', iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' };
+    for (const [name, userAgent] of Object.entries(agents)) {
+      const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent, acceptDownloads: true }), p = await c.newPage(); let downloads = 0; p.on('download', () => downloads++);
+      await p.addInitScript(() => { const w = window as unknown as { shared: string[] }; w.shared = []; Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }); Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { w.shared.push(d.files![0].type); } }); });
+      await p.goto(url); await p.locator('#save').click(); await p.locator('#savePhoto').click(); await p.waitForFunction(() => /Đã lưu/.test(document.querySelector('#toast')!.textContent!)); await p.waitForTimeout(300);
+      const shared = await p.evaluate(() => (window as unknown as { shared: string[] }).shared); assert.deepEqual([shared, downloads], name === 'android' ? [[], 1] : [['image/jpeg'], 0], name); await c.close();
+    }
+  });
 
 test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });

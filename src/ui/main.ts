@@ -265,7 +265,9 @@ async function saveFile(data: Blob, filename: string) {
     return filename;
   }
   const file = new File([data], filename, { type: data.type });
-  if (matchMedia('(pointer: coarse)').matches && data.type.startsWith('image/') && navigator.canShare?.({ files: [file] })) {
+  // iPhone and iPad: only the share sheet can put a picture in Photos. (iPadOS calls itself a Mac, but has a touch screen.) Elsewhere a download reaches the gallery.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (ios && data.type.startsWith('image/') && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return filename; } catch (e) { if ((e as Error).name === 'AbortError') return false; }
   }
   const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
