@@ -1,7 +1,7 @@
 // Colour maths, browser behaviour, layout and the local server are tested at the same time. `npm test -- engine` runs one part, `browser:1/4` a quarter of it.
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'fll-')), ts = ['--experimental-strip-types', '--no-warnings', '--test', '--test-reporter=spec'];
-const parts = { engine: [...ts, 'test/engine.test.ts'], browser: [...ts, 'test/ui.test.ts'], layout: ['test/shots.mjs', shots], server: [...ts, 'test/server.test.mjs'] }, asked = process.argv.slice(2);
+const parts = { engine: [...ts, 'test/engine.test.ts', 'test/finish.test.ts'], browser: [...ts, 'test/ui.test.ts'], layout: ['test/shots.mjs', shots], server: [...ts, 'test/server.test.mjs'] }, asked = process.argv.slice(2);
 for (const a of asked) if (!parts[a.split(':')[0]]) throw new Error('Unknown part: ' + a);
 const run = (n) => new Promise((r) => { let o = ''; const [part, shard] = n.split(':'), p = spawn(process.execPath, parts[part], { env: { ...process.env, ...(shard && { SHARD: shard }) } }); p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('close', (c) => { console.log(`\n=== ${n}: ${c === 0 ? 'ok' : 'FAILED'}\n${o}`); r(c); }); });
 const codes = await Promise.all((asked.length ? asked : Object.keys(parts)).map(run));

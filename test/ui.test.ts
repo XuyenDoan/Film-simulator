@@ -1,7 +1,7 @@
 // Drives the built page in Edge or Chrome. Independent pages, so the tests run side by side.
 import test, { after, before } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core'; import { PNG } from 'pngjs';
-import { fullFn, neutral, type Look } from '../src/engine/look.ts'; import { deltaE2000, srgbToLab, type RGB } from '../src/engine/color.ts'; import { parseCube, sample } from '../src/engine/lut.ts'; import { readExif } from '../src/engine/files.ts';
+import { fullFn, neutral, type Look } from '../src/engine/look.ts'; import { deltaE2000, srgbToLab, type RGB } from '../src/engine/color.ts'; import { parseCube, sample } from '../src/engine/lut.ts'; import { readExif, readShot } from '../src/engine/files.ts'; import { z50 } from './exif.ts';
 
 const url = pathToFileURL(path.resolve('film-look-lab.html')).href; let b: Browser;
 before(async () => { for (const channel of ['msedge', 'chrome']) try { b = await chromium.launch({ channel, args: ['--enable-unsafe-swiftshader'] }); return; } catch { /* next */ } throw new Error('Cần Edge hoặc Chrome'); });
@@ -81,6 +81,47 @@ const opts = { concurrency: 4, timeout: 240000 };
       await p.goto(url); await p.locator('#save').click(); await p.locator('#savePhoto').click(); await p.waitForFunction(() => /Đã lưu/.test(document.querySelector('#toast')!.textContent!)); await p.waitForTimeout(300);
       const shared = await p.evaluate(() => (window as unknown as { shared: string[] }).shared); assert.deepEqual([shared, downloads], name === 'android' ? [[], 1] : [['image/jpeg'], 0], name); await c.close();
     }
+  });
+  const jpegs = (p: Page, sizes: [number, number, string][]) => p.evaluate((s) => s.map(([w, h, c]) => { const v = document.createElement('canvas'); v.width = w; v.height = h; const x = v.getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, w, h); return v.toDataURL('image/jpeg', 0.95).split(',')[1]; }), sizes);
+  const withExif = (b64: string, taken: string) => { const j = Buffer.from(b64, 'base64'); return Buffer.concat([j.subarray(0, 2), z50(taken), j.subarray(2)]); };
+  const near = (o: PNG, x: number, y: number, c: number[], by = 6) => { const i = (y * o.width + x) * 4; assert.ok(c.every((v, k) => Math.abs(v - o.data[i + k]) <= by), `pixel ${x},${y} is ${[...o.data.subarray(i, i + 3)]}, wanted ${c}`); };
+  job('frames, date and shooting data go around the photo and leave it alone', async () => {
+    const { p, done } = await page(); const [b64] = await jpegs(p, [[960, 640, '#406080']]); await open(p, 'DSC_1.JPG', withExif(b64, '2026:12:23 17:05:09'), /Đã mở/); await film(p, 'Không dùng film');
+    const plain = PNG.sync.read((await save(p, '#savePhoto')).data), at = (o: PNG, x: number, y: number) => o.data.subarray((y * o.width + x) * 4, (y * o.width + x) * 4 + 3), kind = (t: string) => p.locator('#frames button', { hasText: t }).click();
+    for (const [t, l, top, w, h] of [['Film 35mm', 32, 147, 1024, 934], ['Polaroid', 38, 38, 1036, 825], ['Viền trắng', 32, 32, 1024, 704]] as const) {
+      await kind(t); const o = PNG.sync.read((await save(p, '#savePhoto')).data); assert.deepEqual([o.width, o.height], [w, h], t);
+      for (let y = 2; y < 638; y += 53) for (let x = 2; x < 958; x += 53) assert.deepEqual([...at(o, x + l, y + top)], [...at(plain, x, y)], `${t} ${x},${y}`);
+      near(o, 2, t === 'Film 35mm' ? Math.round(top - 6) : 2, t === 'Film 35mm' ? [13, 12, 11] : t === 'Polaroid' ? [245, 243, 238] : [255, 255, 255]);
+    }
+    await kind('Không khung'); await p.locator('#stamp').check(); await p.locator('#caption').check(); const o = PNG.sync.read((await save(p, '#savePhoto')).data); assert.deepEqual([o.width, o.height], [960, 691]);
+    let orange = 0, ink = 0; for (let y = 560; y < 640; y++) for (let x = 700; x < 960; x++) { const c = at(o, x, y); if (c[0] > 230 && c[1] < 190 && c[2] < 120) orange++; } for (let y = 645; y < 690; y++) for (let x = 0; x < 960; x++) if (at(o, x, y)[0] < 110) ink++;
+    assert.ok(orange > 60, 'date stamp ' + orange); assert.ok(ink > 300, 'caption ' + ink); assert.deepEqual([...at(o, 100, 100)], [...at(plain, 100, 100)]);
+    const j = await save(p, '#savePhoto', 'jpeg'); assert.equal(readShot(readExif(j.data)!, 10)!.camera, 'Nikon Z50II');
+    await p.reload(); assert.ok(await p.locator('#stamp').isChecked()); await open(p, 'plain.png', chart, /Đã mở/); assert.ok(await p.getByText('không có thông tin chụp nên').isVisible()); await done();
+  });
+  job('a roll: order, marks, saving, contact sheet', async () => {
+    const { p, done } = await page(), raw = await jpegs(p, [[900, 600, '#c03030'], [600, 900, '#30a040'], [900, 600, '#3050c0']]), days = ['2026:12:23 10:00:00', '2026:12:22 09:00:00', '2026:12:23 08:00:00'];
+    await p.locator('#file').setInputFiles([...raw.map((r, i) => ({ name: `DSC_${i + 1}.JPG`, mimeType: 'image/jpeg', buffer: withExif(r, days[i]) })), { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }]);
+    await p.waitForFunction(() => /Cuộn film có 3 kiểu.*Không đọc được: broken\.jpg/.test(document.querySelector('#toast')!.textContent!));
+    assert.deepEqual(await p.locator('.shot').evaluateAll((l) => l.map((e) => (e as HTMLElement).title)), ['DSC_2.JPG', 'DSC_3.JPG', 'DSC_1.JPG']);
+    const look = () => p.locator('.shot canvas').evaluateAll((l) => l.map((c) => [...(c as HTMLCanvasElement).getContext('2d')!.getImageData(50, 50, 1, 1).data].slice(0, 3))); await p.waitForTimeout(500); const before = await look(); assert.ok(before[0][1] > before[0][0] && before[1][2] > before[1][0] && before[2][0] > before[2][1], JSON.stringify(before));
+    await film(p, 'Kodak Tri-X 400'); await p.waitForTimeout(600); for (const c of await look()) assert.ok(Math.max(...c) - Math.min(...c) <= 2, 'every frame follows the film: ' + c);
+    const got: { name: string; data: Buffer }[] = []; p.on('download', async (d) => { const f = await d.path(); got.push({ name: d.suggestedFilename(), data: fs.readFileSync(f!) }); });
+    const wait = async (n: number) => { for (let i = 0; i < 200 && got.length < n; i++) await p.waitForTimeout(100); assert.equal(got.length, n); };
+    await p.locator('.mark').nth(2).click(); await p.locator('#save').click(); assert.equal(await p.locator('#saveRoll').textContent(), 'Lưu 1 ảnh'); await p.locator('#saveRoll').click(); await wait(1); assert.equal(got[0].name, '03-DSC_1-kodak-tri-x-400.jpg'); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+    await p.locator('#save').click(); await p.locator('#rollWhich').selectOption('all'); await p.locator('#rollSize').selectOption('1080'); await p.locator('#saveRoll').click(); await wait(4); assert.deepEqual(got.slice(1).map((g) => g.name).sort(), ['01-DSC_2-kodak-tri-x-400.jpg', '02-DSC_3-kodak-tri-x-400.jpg', '03-DSC_1-kodak-tri-x-400.jpg']); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+    assert.ok(got.every((g) => readShot(readExif(g.data)!, 10)!.taken.startsWith('2026-12-2')));
+    await p.locator('#save').click(); await p.locator('#saveSheet').click(); await wait(5); assert.equal(got[4].name, 'contact-sheet-kodak-tri-x-400.jpg');
+    const dims = await p.evaluate(async (b64) => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b64)).blob()); return [i.width, i.height]; }, got[4].data.toString('base64')); assert.deepEqual(dims, [(3 * 38 + 16) * 14, (12 + 38 - 3 + 8) * 14]);
+    await p.locator('.shot').first().click(); await p.waitForFunction(() => (document.querySelector('#roll') as HTMLElement).hidden && document.querySelector('#fileName')!.textContent === 'DSC_2.JPG'); await p.locator('#toRoll').click(); assert.equal(await p.locator('li.marked').count(), 1);
+    await p.locator('#rollClear').click(); await p.locator('#toRoll').click(); assert.ok(await p.locator('#rollPick').isVisible()); await done();
+  });
+  job('a roll holds 36; an iPhone shares it in one go', async () => {
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' }), p = await c.newPage();
+    await p.addInitScript(() => { const w = window as unknown as { shared: string[] }; Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { w.shared = d.files!.map((f) => f.name); } }); });
+    await p.goto(url); const [r] = await jpegs(p, [[300, 200, '#888']]); await p.locator('#file').setInputFiles(Array.from({ length: 38 }, (_, i) => ({ name: `P${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(r, 'base64') })));
+    await p.waitForFunction(() => /36 kiểu.*2 ảnh bị bỏ lại/.test(document.querySelector('#toast')!.textContent!)); assert.equal(await p.locator('.shot').count(), 36); assert.equal(await p.locator('.shot').nth(9).getAttribute('title'), 'P10.jpg'); assert.ok(!(await p.locator('#rollAdd').isVisible()));
+    await p.locator('.mark').nth(1).tap(); await p.locator('.mark').nth(4).tap(); await p.locator('#save').tap(); await p.locator('#saveRoll').tap(); await p.locator('#saveRoll', { hasText: 'Chia sẻ 2 ảnh' }).tap(); await p.waitForFunction(() => (window as unknown as { shared?: string[] }).shared); assert.deepEqual(await p.evaluate(() => (window as unknown as { shared: string[] }).shared), ['02-P2-kodak-portra-400.jpg', '05-P5-kodak-portra-400.jpg']); await c.close();
   });
 
 test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });

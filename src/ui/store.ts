@@ -1,6 +1,7 @@
 import type { Lut3D } from '../engine/lut.ts';
 import { bake, sample } from '../engine/lut.ts';
 import { sanitize, type Look } from '../engine/look.ts';
+import { sanitizeFinish, type Finish } from '../engine/finish.ts';
 import { clamp01 } from '../engine/color.ts';
 
 const get = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
@@ -31,6 +32,8 @@ export function unpackCube(x: unknown): Cube | null {
 const list = (k: string) => { const v = get(k); return Array.isArray(v) ? v : []; };
 export const loadLook = () => { const v = get('fll.look'); return v ? sanitize(v) : null; };
 export const storeLook = (l: Look) => put('fll.look', l);
+export const loadFinish = () => sanitizeFinish(get('fll.finish'));
+export const storeFinish = (f: Finish) => put('fll.finish', { ...f, day: undefined });
 export const loadSaved = (): Saved[] => list('fll.looks').map((s) => ({ name: String(s?.name ?? 'Look').slice(0, 60), look: sanitize(s?.look) }));
 export const storeSaved = (s: Saved[]) => put('fll.looks', s);
 export const loadCubes = (): Cube[] => list('fll.cubes').map(unpackCube).filter((c): c is Cube => !!c);

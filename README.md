@@ -9,6 +9,11 @@ Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` tr�
 - **Máy tính:** nhấp đúp `Mo Film Look Lab.cmd`, hoặc mở `film-look-lab.html` bằng Edge/Chrome/Firefox. Không cần mạng.
 - **Điện thoại cùng Wi-Fi:** nhấp đúp `Mo cho dien thoai cung Wi-Fi.cmd` (cần Node.js) rồi gõ địa chỉ hiện ra vào trình duyệt điện thoại.
 
+## Cuộn film, khung và ngày tháng
+
+- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng. **Lưu** ra từng tấm hoặc cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
+- **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
+
 ## Dùng với Nikon Z50II
 
 1. Mở JPEG, hoặc NEF. Với NEF, ứng dụng dùng **ảnh JPEG có sẵn trong file**, không phải tráng RAW.

@@ -2,9 +2,10 @@ import { Renderer, type View } from '../engine/renderer.ts';
 import { FILMS, filmById, type Shelf } from '../engine/film.ts';
 import { parseCube, writeCube, type Lut3D } from '../engine/lut.ts';
 import { BANDS, bakeFull, fullFn, neutral, RANGES, sanitize, type Look, type Slider } from '../engine/look.ts';
-import { insertExif, openPhoto, type Photo } from '../engine/files.ts';
+import { insertExif, openPhoto, type Photo, type Shot } from '../engine/files.ts';
+import { active, captionOf, contactSheet, drawFinish, FRAMES, margins, RING, type Finish } from '../engine/finish.ts';
 import { samplePhoto } from './sample.ts';
-import { loadCubes, loadLook, loadSaved, packCube, storeCubes, storeLook, storeSaved, unpackCube, type Cube } from './store.ts';
+import { loadCubes, loadFinish, loadLook, loadSaved, packCube, storeCubes, storeFinish, storeLook, storeSaved, unpackCube, type Cube } from './store.ts';
 
 interface Downloads { save(r: { filename: string; data: Blob }): Promise<unknown> }
 declare global { interface Window { claude?: { use?: (n: string) => Promise<unknown> } } }
@@ -21,7 +22,9 @@ const known = (l: Look): Look => (l.film === 'none' || filmById(l.film) || cubes
 const START: Look = { ...neutral(), film: 'kodak-portra-400', grain: filmById('kodak-portra-400')!.grain };
 let look = known(loadLook() ?? START), saved = loadSaved();
 let past: string[] = [], future: string[] = [], committed = JSON.stringify(look);
-let photo: Omit<Photo, 'bitmap'> = { name: 'anh-mau', exif: null, fromRaw: false }, fullW = 0, fullH = 0, band = 0;
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+let finish: Finish = { ...loadFinish(), day: today() }, frameNo = 1;
+let photo: Omit<Photo, 'bitmap'> = { name: 'anh-mau', exif: null, shot: { camera: 'Nikon Z50II', taken: today(), focal: 35, aperture: 1.7, seconds: 1 / 60, iso: 800 }, fromRaw: false }, fullW = 0, fullH = 0, band = 0;
 
 let renderer: Renderer;
 try { renderer = new Renderer($<HTMLCanvasElement>('view')); } catch (e) { $('note').textContent = message(e); $('note').hidden = false; throw e; }
@@ -36,17 +39,18 @@ function refresh(dragging = false) {
   if (dragging) { coarse = true; clearTimeout(settle); settle = window.setTimeout(() => { coarse = false; queue(); }, 160); } else { coarse = false; clearTimeout(settle); }
   queue();
 }
-function queue() { queued ||= requestAnimationFrame(() => { queued = 0; renderer.setLook(look, cubes, coarse ? 17 : 33); paint(); if (!coarse) drawCurve(); }); }
+function queue() { queued ||= requestAnimationFrame(() => { queued = 0; renderer.setLook(look, cubes, coarse ? 17 : 33); paint(); printRoll(); if (!coarse) drawCurve(); }); }
 
 const stage = $('stage'), view = $<HTMLCanvasElement>('view'), split = $('split');
 let zoom = 0, cx = 0.5, cy = 0.5, splitAt = 0.5; // zoom 0 = fit; otherwise CSS pixels per photo pixel
 const dpr = () => Math.min(3, window.devicePixelRatio || 1);
-const fitZoom = () => Math.min((stage.clientWidth - 24) / renderer.width, (stage.clientHeight - 24) / renderer.height, 1);
+const around = () => margins(renderer.width, renderer.height, finish, photo.shot);
+const fitZoom = () => { const m = around(); return Math.min((stage.clientWidth - 24) / (renderer.width + m.l + m.r), (stage.clientHeight - 24) / (renderer.height + m.t + m.b), 1); };
 function place(): { v: View; left: number; top: number; w: number; h: number } {
-  const z = zoom || fitZoom(), W = renderer.width * z, H = renderer.height * z, sw = stage.clientWidth, sh = stage.clientHeight;
+  const m = around(), z = zoom || fitZoom(), W = renderer.width * z, H = renderer.height * z, sw = stage.clientWidth, sh = stage.clientHeight;
   const w = Math.max(1, Math.min(W, sw)), h = Math.max(1, Math.min(H, sh)), vw = w / W, vh = h / H;
   cx = Math.max(vw / 2, Math.min(1 - vw / 2, cx)); cy = Math.max(vh / 2, Math.min(1 - vh / 2, cy));
-  return { v: { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh }, left: (sw - w) / 2, top: (sh - h) / 2, w, h };
+  return { v: { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh }, left: (sw - w) / 2 + (W < sw ? ((m.l - m.r) / 2) * z : 0), top: (sh - h) / 2 + (H < sh ? ((m.t - m.b) / 2) * z : 0), w, h };
 }
 function paint() {
   if (!renderer.width || !stage.clientWidth || !stage.clientHeight) return;
@@ -55,7 +59,17 @@ function paint() {
   Object.assign(view.style, { left: p.left + 'px', top: p.top + 'px', width: p.w + 'px', height: p.h + 'px' });
   split.style.left = p.left + p.w * splitAt + 'px';
   renderer.draw(p.v, original, split.hidden ? -1 : p.v.x + p.v.w * splitAt);
+  paintAround(p.left - p.v.x * (p.w / p.v.w), p.top - p.v.y * (p.h / p.v.h), p.w / p.v.w / renderer.width);
   $('fit').setAttribute('aria-pressed', String(!zoom)); $('actual').setAttribute('aria-pressed', String(Math.abs(zoom * dpr() - 1) < 1e-6));
+}
+const filmName = () => { const f = filmById(look.film); return f ? `${f.brand} ${f.name}` : (cubeList.find((c) => c.id === look.film)?.title ?? 'Film Look Lab'); };
+/** The frame and date are drawn on a second canvas over the photo; x, y, z: where the photo's corner is and its scale. */
+let aroundKey = '';
+function paintAround(x: number, y: number, z: number) {
+  const c = $<HTMLCanvasElement>('around'), k = dpr(), W = Math.round(stage.clientWidth * k), H = Math.round(stage.clientHeight * k), key = JSON.stringify([x, y, z, W, H, finish, photo.shot, frameNo, filmName(), renderer.width, renderer.height]);
+  if (key === aroundKey) return; aroundKey = key; c.hidden = !active(finish); if (c.hidden) return;
+  c.width = W; c.height = H; const g = c.getContext('2d')!; g.setTransform(z * k, 0, 0, z * k, x * k, y * k);
+  drawFinish(g, renderer.width, renderer.height, finish, photo.shot, { film: filmName(), number: frameNo }, z * k, 0.5 / z);
 }
 new ResizeObserver(() => paint()).observe(stage);
 
@@ -148,6 +162,15 @@ const mix = (k: 0 | 1 | 2, id: string, label: string) => slider(id, label, [-100
 section('colour', 'Màu sắc', plain('temp', 'Nhiệt độ màu', undefined, undefined, 'linear-gradient(90deg,#4a7fd0,#a9a9a9,#e0982f)'), plain('tint', 'Sắc lục / hồng', undefined, undefined, 'linear-gradient(90deg,#4b9b4b,#a9a9a9,#c659a5)'), plain('saturation', 'Độ rực'), bands, bandHint, mix(0, 'mixHue', 'Đổi sắc'), mix(1, 'mixSat', 'Độ rực của dải'), mix(2, 'mixLight', 'Độ sáng của dải'));
 section('texture', 'Chất film', plain('grain', 'Hạt film', percent, () => filmById(look.film)?.grain ?? 0), plain('grainSize', 'Cỡ hạt', percent), plain('halation', 'Halation (quầng đỏ quanh đèn)', percent, () => filmById(look.film)?.halation ?? 0), plain('halationSize', 'Độ rộng quầng', percent), el('p', { className: 'hint', textContent: 'Bấm 100% để thấy đúng hạt film. Khi thu nhỏ ảnh, hạt mịn sẽ hòa vào nhau.' }));
 
+const kinds = el('div', { id: 'frames' }); kinds.setAttribute('role', 'radiogroup'); kinds.setAttribute('aria-label', 'Khung ảnh');
+const setFinish = (f: Partial<Finish>) => { finish = { ...finish, ...f }; storeFinish(finish); syncAll(); paint(); };
+for (const [id, t] of FRAMES) { const b = el('button', { textContent: t, onclick: () => setFinish({ frame: id }) }); b.dataset.id = id; b.setAttribute('role', 'radio'); kinds.append(b); }
+const tick = (id: string, label: string, k: 'stamp' | 'caption') => { const i = el('input', { type: 'checkbox', id }); i.onchange = () => setFinish({ [k]: i.checked }); syncs.push(() => { i.checked = finish[k]; }); return el('label', { className: 'check' }, i, label); };
+const dayBox = el('input', { type: 'date', id: 'day' }); dayBox.onchange = () => { if (dayBox.value) setFinish({ day: dayBox.value }); else dayBox.value = finish.day; };
+const dayRow = el('label', { className: 'check' }, 'Ngày cho ảnh không ghi ngày chụp', dayBox), noData = el('p', { className: 'hint', textContent: 'Ảnh đang mở không có thông tin chụp nên dòng thông số được bỏ qua.' });
+syncs.push(() => { for (const b of kinds.children as Iterable<HTMLElement>) b.setAttribute('aria-checked', String(b.dataset.id === finish.frame)); dayBox.value = finish.day; dayRow.hidden = !finish.stamp; noData.hidden = !finish.caption || captionOf(photo.shot) !== ''; });
+section('frame', 'Khung và ngày tháng', kinds, tick('stamp', 'In ngày chụp màu cam', 'stamp'), dayRow, tick('caption', 'In máy ảnh và thông số chụp', 'caption'), noData);
+
 const nameBox = el('input', { id: 'lookName', type: 'text', maxLength: 60, placeholder: 'Tên look' }); nameBox.setAttribute('aria-label', 'Tên look');
 const mine = el('ul', { id: 'mine' }), lookFile = el('input', { type: 'file', accept: '.cube,.json,.txt', id: 'lookFile', hidden: true });
 function drawMine() {
@@ -164,7 +187,7 @@ section('mine', 'Look của tôi', el('div', { className: 'saveName' }, nameBox,
   el('p', { className: 'hint', textContent: 'LUT .cube cần là loại dùng cho ảnh thường (sRGB/Rec.709). LUT cho V-Log hay N-Log sẽ ra màu sai.' }));
 drawMine();
 
-const TABS = [['film', 'Film'], ['light', 'Ánh sáng'], ['colour', 'Màu'], ['texture', 'Chất film'], ['mine', 'Của tôi']];
+const TABS = [['film', 'Film'], ['light', 'Ánh sáng'], ['colour', 'Màu'], ['texture', 'Hạt'], ['frame', 'Khung'], ['mine', 'Của tôi']];
 for (const [id, t] of TABS) $('tabs').append(el('button', { textContent: t, onclick: () => showTab(id) }));
 function showTab(id: string) { document.body.dataset.tab = id; [...$('tabs').children].forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i][0] === id))); $('panel').scrollTop = 0; if (id === 'film') { drawCurve(); showChosen(); } }
 
@@ -216,21 +239,24 @@ function printSheet() {
 }
 
 // ---------------------------------------------------------------- opening
+/** Shrink a picture this device cannot hold. */
+async function fitDevice(img: ImageBitmap | HTMLCanvasElement, long = maxSide) {
+  const k = Math.min(1, long / Math.max(img.width, img.height), Math.sqrt(maxArea / (img.width * img.height))); if (k === 1) return img;
+  const small = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.floor(img.width * k)), resizeHeight: Math.max(1, Math.floor(img.height * k)), resizeQuality: 'high' }); if ('close' in img) img.close(); return small;
+}
 async function show(img: ImageBitmap | HTMLCanvasElement) {
-  fullW = img.width; fullH = img.height;
-  const k = Math.min(1, maxSide / Math.max(fullW, fullH), Math.sqrt(maxArea / (fullW * fullH)));
-  if (k < 1) { const small = await createImageBitmap(img, { resizeWidth: Math.floor(fullW * k), resizeHeight: Math.floor(fullH * k), resizeQuality: 'high' }); if ('close' in img) img.close(); img = small; }
-  renderer.setImage(img); if ('close' in img) img.close();
+  fullW = img.width; fullH = img.height; img = await fitDevice(img);
+  renderer.setImage(img); const smaller = img.width < fullW; if ('close' in img) img.close();
   zoom = 0; cx = cy = 0.5; refresh(); printSheet();
-  return k < 1;
+  return smaller;
 }
 let opening = 0;
-async function open(file: File) {
+async function open(file: File, number = 1) {
   if (/\.(cube|json|txt)$/i.test(file.name)) return importLook(file);
   const turn = ++opening; toast('Đang mở ảnh…', 60000);
   try {
     const { bitmap, ...rest } = await openPhoto(file); if (turn !== opening) return bitmap.close();
-    const smaller = await show(bitmap); photo = rest; $('fileName').textContent = file.name; $('note').hidden = true;
+    photo = rest; frameNo = number; const smaller = await show(bitmap); syncAll(); showRoll(false); $('fileName').textContent = file.name; $('note').hidden = true;
     toast(rest.fromRaw ? `Đã mở ảnh JPEG ${fullW} × ${fullH} có sẵn trong file RAW. Ảnh này đã mang màu Picture Control của máy.` : smaller ? `Ảnh ${fullW} × ${fullH} vượt giới hạn của thiết bị nên được thu còn ${renderer.width} × ${renderer.height}.` : `Đã mở ${file.name}.`, rest.fromRaw || smaller ? 9000 : 2000);
   } catch (e) { if (turn === opening) toast(message(e), 9000); }
 }
@@ -248,12 +274,63 @@ async function importLook(file: File) {
   } catch (e) { toast(e instanceof SyntaxError ? 'File .json này bị hỏng.' : message(e), 9000); }
 }
 function addCube(c: Cube) { cubeList.unshift(c); cubes.set(c.id, c.lut); const ok = storeCubes(cubeList); buildStrip(); printSheet(); return ok; }
-const pick = (input: HTMLInputElement, use: (f: File) => void) => { input.onchange = () => { const f = input.files?.[0]; input.value = ''; if (f) use(f); }; };
-pick($<HTMLInputElement>('file'), open); pick(lookFile, importLook); $('open').onclick = () => $('file').click();
+const pick = (input: HTMLInputElement, use: (f: File[]) => void) => { input.onchange = () => { const f = [...(input.files ?? [])]; input.value = ''; if (f.length) use(f); }; };
+const openFiles = (f: File[]) => { if (f.length === 1) void open(f[0]); else if (f.length) void loadRoll(f, false); };
+const dropFiles = (list?: FileList | null) => { const f = [...(list ?? [])]; if (f.length && !$('roll').hidden && !f.some((q) => /\.(cube|json|txt)$/i.test(q.name))) void loadRoll(f, true); else openFiles(f); };
+pick($<HTMLInputElement>('file'), openFiles); pick(lookFile, (f) => void importLook(f[0])); $('open').onclick = () => $('file').click();
 document.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drop'); });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) stage.classList.remove('drop'); });
-document.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('drop'); const f = e.dataTransfer?.files[0]; if (f) open(f); });
-document.addEventListener('paste', (e) => { const f = e.clipboardData?.files[0]; if (f) open(f); });
+document.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('drop'); dropFiles(e.dataTransfer?.files); });
+document.addEventListener('paste', (e) => { dropFiles(e.clipboardData?.files); });
+
+// ---------------------------------------------------------------- the roll
+interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; canvas: HTMLCanvasElement }
+const ROLL = 36; let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
+const lab = () => (darkroom ??= new Renderer(document.createElement('canvas'))); // its own renderer, so the photo on the stage stays put
+function showRoll(on: boolean) { $('roll').hidden = !on; if (on) { drawRoll(); printRoll(); } }
+/** Read the photos one by one and keep only a small copy of each. */
+async function loadRoll(files: File[], add: boolean) {
+  const turn = ++rollTurn, room = ROLL - (add ? roll.length : 0), images = files.filter((f) => !/\.(cube|json|txt)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  if (!room) return toast('Cuộn film đã đủ 36 kiểu.');
+  const fresh: RollShot[] = [], bad: string[] = [], take = images.slice(0, room);
+  for (const [i, file] of take.entries()) {
+    toast(`Đang tráng cuộn film… ${i + 1}/${take.length}`, 60000);
+    try { const { bitmap, shot } = await openPhoto(file), small = await fitDevice(bitmap, 640); if (turn !== rollTurn) return; fresh.push({ file, small, shot, marked: false, canvas: el('canvas') }); } catch { bad.push(file.name); }
+    if (turn !== rollTurn) return;
+  }
+  if (!fresh.length) return toast('Không đọc được ảnh nào. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.', 9000);
+  roll = add ? [...roll, ...fresh] : fresh;
+  if (roll.every((s) => s.shot?.taken)) roll.sort((a, b) => a.shot!.taken.localeCompare(b.shot!.taken)); // the order they were taken
+  if (!add) { await open(roll[0].file, 1); if (turn !== rollTurn) return; }
+  showRoll(true);
+  const over = images.length - take.length;
+  toast(`Cuộn film có ${roll.length} kiểu. Đổi film bên dưới, cả cuộn đổi theo.` + (over > 0 ? ` Một cuộn chỉ có 36 kiểu nên ${over} ảnh bị bỏ lại.` : '') + (bad.length ? ` Không đọc được: ${bad.join(', ')}.` : ''), over > 0 || bad.length ? 12000 : 5000);
+}
+function drawRoll() {
+  const n = roll.length; $('rollTitle').textContent = n ? `Cuộn film, ${n} kiểu` : 'Cuộn film'; $('rollEmpty').hidden = !!n; $('rollAdd').hidden = !n || n >= ROLL; $('rollClear').hidden = !n;
+  $('shots').replaceChildren(...roll.map((s, i) => {
+    const view = el('button', { className: 'shot', title: s.file.name, onclick: () => void open(s.file, i + 1) }, el('span', {}, el('b', { textContent: String(i + 1) }), i + 1 + 'A'), s.canvas), mark = el('button', { className: 'mark', title: 'Khoanh tấm ưng ý' });
+    view.setAttribute('aria-label', `Mở kiểu ${i + 1}, ${s.file.name}`); mark.setAttribute('aria-label', `Khoanh kiểu ${i + 1}`);
+    mark.innerHTML = '<svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path d="m4 20 1-5L16 4l4 4L9 19z"/></svg>';
+    const li = el('li', {}, view, mark); li.insertAdjacentHTML('beforeend', `<svg class="ring" viewBox="0 0 140 130" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${RING}"/></svg>`);
+    const sync = () => { li.classList.toggle('marked', s.marked); mark.setAttribute('aria-pressed', String(s.marked)); }; mark.onclick = () => { s.marked = !s.marked; sync(); }; sync(); return li;
+  }));
+}
+const printShot = (s: RollShot, long: number, out?: HTMLCanvasElement) => { const r = lab(), k = long / Math.max(s.small.width, s.small.height); r.setImage(s.small); return r.render(Math.max(1, Math.round(s.small.width * k)), Math.max(1, Math.round(s.small.height * k)), out); };
+/** Reprint the contact sheet on screen, a few frames at a time. */
+function printRoll() {
+  if ($('roll').hidden || !roll.length) return;
+  const run = ++rollRun, todo = [...roll];
+  const step = () => {
+    if (run !== rollRun) return; const end = performance.now() + 14; lab().setLook(look, cubes, 17);
+    while (todo.length && performance.now() < end) { const s = todo.shift()!; printShot(s, 360, s.canvas); }
+    if (todo.length) requestAnimationFrame(step);
+  };
+  step();
+}
+$('toRoll').onclick = () => showRoll(true); $('rollBack').onclick = () => showRoll(false);
+$('rollPick').onclick = $('rollAdd').onclick = () => $('rollFiles').click(); pick($<HTMLInputElement>('rollFiles'), (f) => void loadRoll(f, roll.length > 0));
+$('rollClear').onclick = () => { const old = roll; roll = []; rollRun++; showRoll(false); toast(`Đã bỏ cuộn ${old.length} kiểu. Ảnh gốc trên máy vẫn còn nguyên.`); };
 
 // ---------------------------------------------------------------- saving
 async function saveFile(data: Blob, filename: string) {
@@ -274,9 +351,25 @@ async function saveFile(data: Blob, filename: string) {
   return filename;
 }
 const box = $<HTMLDialogElement>('saveBox'), size = $<HTMLSelectElement>('size');
+/** Finished size of the renderer's photo with its frame, and the scale that brings its long side to `long` (0: as large as this device allows). */
+function outer(r: Renderer, shot: Shot | null, long: number) {
+  const m = margins(r.width, r.height, finish, shot), w = r.width + m.l + m.r, h = r.height + m.t + m.b;
+  return { w, h, k: Math.min(1, long ? long / Math.max(w, h) : 1, Math.sqrt(maxArea / (w * h))) };
+}
+function compose(r: Renderer, shot: Shot | null, number: number, long: number): HTMLCanvasElement {
+  const { k } = outer(r, shot, long), w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k)), c = r.render(w, h); if (!active(finish)) return c;
+  const m = margins(w, h, finish, shot), out = el('canvas', { width: w + m.l + m.r, height: h + m.t + m.b }), x = out.getContext('2d'); if (!x) throw new Error('Không đủ bộ nhớ để tạo ảnh cỡ này. Hãy chọn cỡ nhỏ hơn.');
+  x.drawImage(c, m.l, m.t); c.width = c.height = 0; x.translate(m.l, m.t); drawFinish(x, w, h, finish, shot, { film: filmName(), number }); return out;
+}
+async function encode(c: HTMLCanvasElement, type: string, exif: Uint8Array | null) {
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/' + type, 0.95)); c.width = c.height = 0;
+  if (!blob) throw new Error('Không đủ bộ nhớ để tạo ảnh cỡ này. Hãy chọn cỡ nhỏ hơn.');
+  return type === 'jpeg' && exif ? new Blob([insertExif(new Uint8Array(await blob.arrayBuffer()), exif) as BlobPart], { type: 'image/jpeg' }) : blob;
+}
 $('save').onclick = () => {
-  const long = Math.max(renderer.width, renderer.height);
-  size.replaceChildren(...[long, 4096, 2048, 1080].filter((v, i) => !i || v < long).map((v, i) => el('option', { value: String(v), textContent: `${i ? '' : 'Lớn nhất: '}${Math.round((renderer.width * v) / long)} × ${Math.round((renderer.height * v) / long)}` })));
+  if (!$('roll').hidden && roll.length) return askRoll();
+  const o = outer(renderer, photo.shot, 0), long = Math.round(Math.max(o.w, o.h) * o.k);
+  size.replaceChildren(...[long, 4096, 2048, 1080].filter((v, i) => !i || v < long).map((v, i) => el('option', { value: String(i ? v : 0), textContent: `${i ? '' : 'Lớn nhất: '}${Math.round((o.w * o.k * v) / long)} × ${Math.round((o.h * o.k * v) / long)}` })));
   box.showModal();
 };
 $('closeSave').onclick = () => box.close(); box.onclick = (e) => { if (e.target === box) box.close(); };
@@ -287,19 +380,55 @@ async function working(id: string, job: () => Promise<string | false>) {
   try { const n = await job(); if (n) { box.close(); toast(`Đã lưu ${n}.`); } } catch (e) { box.close(); toast(message(e), 9000); } finally { b.disabled = false; b.textContent = t; }
 }
 $('savePhoto').onclick = () => working('savePhoto', async () => {
-  const k = +size.value / Math.max(renderer.width, renderer.height), type = $<HTMLSelectElement>('format').value;
-  renderer.setLook(look, cubes, 33);
-  const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k)));
-  let blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/' + type, 0.95)); c.width = c.height = 0;
-  if (!blob) throw new Error('Không đủ bộ nhớ để tạo ảnh cỡ này. Hãy chọn cỡ nhỏ hơn.');
-  if (type === 'jpeg' && photo.exif) blob = new Blob([insertExif(new Uint8Array(await blob.arrayBuffer()), photo.exif) as BlobPart], { type: 'image/jpeg' });
-  return saveFile(blob, `${photo.name}-${lookName()}.${type === 'jpeg' ? 'jpg' : 'png'}`);
+  const type = $<HTMLSelectElement>('format').value; renderer.setLook(look, cubes, 33);
+  return saveFile(await encode(compose(renderer, photo.shot, frameNo, +size.value), type, photo.exif), `${photo.name}-${lookName()}.${type === 'jpeg' ? 'jpg' : 'png'}`);
 });
 $('saveCube').onclick = () => working('saveCube', () => saveFile(new Blob([writeCube(bakeFull(look, 33, cubes), lookName())], { type: 'text/plain' }), lookName() + '.cube'));
 $('saveLook').onclick = () => working('saveLook', () => { const c = cubeList.find((q) => q.id === look.film); return saveFile(new Blob([JSON.stringify({ app: 'film-look-lab', version: 1, look, ...(c && { cube: packCube(c) }) })], { type: 'application/json' }), lookName() + '.json'); });
 
+// The whole roll: each photo is opened, printed and saved in turn, so memory holds one at a time.
+const rollBox = $<HTMLDialogElement>('rollBox'), which = $<HTMLSelectElement>('rollWhich'), saveRoll = $<HTMLButtonElement>('saveRoll'), saveSheet = $<HTMLButtonElement>('saveSheet'); let rollJob = 0, share: File[] = [];
+function askRoll() {
+  const n = roll.filter((s) => s.marked).length; share = [];
+  which.replaceChildren(...(n ? [el('option', { value: 'marked', textContent: `Đã khoanh (${n})` })] : []), el('option', { value: 'all', textContent: `Cả cuộn (${roll.length})` }));
+  rollReady(); rollBox.showModal();
+}
+const chosen = () => roll.map((s, i) => ({ s, i })).filter(({ s }) => which.value === 'all' || s.marked);
+function rollReady() { saveRoll.textContent = share.length ? `Chia sẻ ${share.length} ảnh` : `Lưu ${chosen().length} ảnh`; for (const b of [saveRoll, saveSheet, which, $<HTMLSelectElement>('rollSize')]) b.disabled = false; $('closeRoll').textContent = 'Đóng'; }
+which.onchange = $('rollSize').onchange = () => { share = []; rollReady(); };
+const stopRoll = () => { rollJob++; rollBox.close(); }; $('closeRoll').onclick = stopRoll; rollBox.addEventListener('cancel', () => { rollJob++; });
+saveRoll.onclick = async () => {
+  if (share.length) { try { await navigator.share({ files: share }); toast(`Đã chia sẻ ${share.length} ảnh.`); rollBox.close(); } catch (e) { if ((e as Error).name !== 'AbortError') toast('Máy không nhận từng này ảnh một lúc. Hãy chọn cỡ nhỏ hơn hoặc khoanh ít tấm hơn.', 9000); } return; }
+  const job = ++rollJob, list = chosen(), long = +$<HTMLSelectElement>('rollSize').value, bad: string[] = [], files: File[] = []; let done = 0;
+  rollRun++; for (const b of [saveRoll, saveSheet, which, $<HTMLSelectElement>('rollSize')]) b.disabled = true; $('closeRoll').textContent = 'Dừng';
+  const together = iOS && !window.claude?.use && !!navigator.canShare; // iPhone: one share sheet for all of them
+  for (const { s, i } of list) {
+    saveRoll.textContent = `Đang in ảnh ${done + bad.length + 1}/${list.length}…`; await new Promise((r) => setTimeout(r, 30));
+    if (job !== rollJob) break;
+    try {
+      const { bitmap, exif, shot, name } = await openPhoto(s.file), img = await fitDevice(bitmap), r = lab(); r.setLook(look, cubes, 33); r.setImage(img); if ('close' in img) img.close();
+      const blob = await encode(compose(r, shot, i + 1, long), 'jpeg', exif), file = `${String(i + 1).padStart(2, '0')}-${name}-${lookName()}.jpg`; if (job !== rollJob) break;
+      if (together) files.push(new File([blob], file, { type: 'image/jpeg' })); else { if (!(await saveFile(blob, file))) break; await new Promise((r) => setTimeout(r, 250)); }
+      done++;
+    } catch { bad.push(s.file.name); }
+  }
+  printRoll(); const failed = bad.length ? ` Không lưu được: ${bad.join(', ')}.` : '';
+  if (job !== rollJob) return toast(together ? 'Đã dừng.' : `Đã dừng sau ${done} ảnh.`);
+  if (files.length && navigator.canShare({ files })) { share = files; rollReady(); if (failed) toast(failed.trim(), 9000); return; }
+  if (files.length) { rollReady(); return toast('Máy không nhận từng này ảnh một lúc. Hãy chọn cỡ nhỏ hơn hoặc khoanh ít tấm hơn.', 9000); }
+  rollBox.close(); toast(`Đã lưu ${done}/${list.length} ảnh.` + failed, failed ? 12000 : 4500);
+};
+saveSheet.onclick = async () => {
+  const t = saveSheet.textContent; saveSheet.disabled = true; saveSheet.textContent = 'Đang tạo file…'; await new Promise((r) => setTimeout(r, 30)); rollRun++;
+  try {
+    lab().setLook(look, cubes, 33); const days = roll.map((s) => s.shot?.taken.slice(0, 10)).filter(Boolean).sort() as string[], vn = (d: string) => d.split('-').reverse().join('.'), a = days[0], z = days.at(-1);
+    const when = a && z ? (a === z ? vn(a) : `${vn(a)} – ${vn(z)}`) : '', c = contactSheet(roll.map((s) => ({ canvas: printShot(s, 504), marked: s.marked })), filmName(), [`${roll.length} kiểu`, when].filter(Boolean).join(' · '));
+    const n = await saveFile(await encode(c, 'jpeg', null), `contact-sheet-${lookName()}.jpg`); if (n) { rollBox.close(); toast(`Đã lưu ${n}.`); }
+  } catch (e) { toast(message(e), 9000); } finally { saveSheet.disabled = false; saveSheet.textContent = t; printRoll(); }
+};
+
 document.addEventListener('keydown', (e) => {
-  if (box.open || (e.target as Element).matches('input[type=text]')) return;
+  if (rollBox.open || box.open || (e.target as Element).matches('input[type=text],input[type=date]')) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); } else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'o') { e.preventDefault(); $('file').click(); } else if (mod && k === 's') { e.preventDefault(); $('save').click(); }
