@@ -1,0 +1,44 @@
+# Film Look Lab
+
+Tạo màu film cho ảnh, dùng trên máy tính và điện thoại. Ảnh được xử lý ngay trên thiết bị, không tải lên đâu cả.
+
+## Mở ứng dụng
+
+Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` trước để tạo `film-look-lab.html`. Hoặc tải sẵn file này ở mục Releases.
+
+- **Máy tính:** nhấp đúp `Mo Film Look Lab.cmd`, hoặc mở `film-look-lab.html` bằng Edge/Chrome/Firefox. Không cần mạng.
+- **Điện thoại cùng Wi-Fi:** nhấp đúp `Mo cho dien thoai cung Wi-Fi.cmd` (cần Node.js) rồi gõ địa chỉ hiện ra vào trình duyệt điện thoại.
+
+## Dùng với Nikon Z50II
+
+1. Mở JPEG, hoặc NEF. Với NEF, ứng dụng dùng **ảnh JPEG có sẵn trong file**, không phải tráng RAW.
+2. Chụp bằng Picture Control **Neutral** hoặc **Standard**, để màu film không chồng lên một màu mạnh khác.
+3. Muốn chất lượng cao nhất: chỉnh NEF trong NX Studio, xuất JPEG chất lượng cao nhất rồi mở ở đây.
+
+## Thứ tự xử lý màu
+
+`ảnh → ánh sáng tuyến tính → phơi sáng + cân bằng trắng → halation → 8 dải màu → film → tông → độ rực → hạt film`
+
+| Ý tưởng tham khảo từ NOVA | Cách làm ở đây |
+|---|---|
+| Cân bằng trắng của film áp trước LUT | `look.ts: gains()`, trên ánh sáng tuyến tính |
+| Độ đậm = trộn giữa ảnh gốc và film | `look.ts: colourFn()` |
+| Một LUT 3D cho phần cứng | 33³ số thực trên GPU (NOVA: 9³, 6 bit) |
+| Hạt chủ yếu ở độ sáng, đổi theo vùng sáng tối | `renderer.ts`, cỡ hạt tính theo khung hình |
+| Chỉnh 8 dải màu | `look.ts: mixerFn()`, trong không gian Oklab |
+
+Cân bằng trắng, hạt và halation mặc định của từng film là **giá trị khởi đầu tự chọn**, không phải số đo từ film thật.
+
+## Giới hạn
+
+- Ảnh đầu vào được xử lý ở 8 bit, sRGB.
+- LUT `.cube` không chứa hạt và halation.
+- LUT nhập vào phải dành cho ảnh sRGB/Rec.709, không phải V-Log hay N-Log.
+
+## Phát triển
+
+    npm install
+    npm run build   # tạo lại film-look-lab.html
+    npm test        # màu, chức năng trên trình duyệt, bố cục ở 6 cỡ màn hình, máy chủ
+
+Merge vào `main` là web tự triển khai: xem [deploy/README.md](deploy/README.md).

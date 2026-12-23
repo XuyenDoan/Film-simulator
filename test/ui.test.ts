@@ -1,0 +1,75 @@
+// Drives the built page in Edge or Chrome. Independent pages, so the tests run side by side.
+import test, { after, before } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core'; import { PNG } from 'pngjs';
+import { fullFn, neutral, type Look } from '../src/engine/look.ts'; import { deltaE2000, srgbToLab, type RGB } from '../src/engine/color.ts'; import { parseCube, sample } from '../src/engine/lut.ts'; import { readExif } from '../src/engine/files.ts';
+
+const url = pathToFileURL(path.resolve('film-look-lab.html')).href; let b: Browser;
+before(async () => { for (const channel of ['msedge', 'chrome']) try { b = await chromium.launch({ channel, args: ['--enable-unsafe-swiftshader'] }); return; } catch { /* next */ } throw new Error('Cần Edge hoặc Chrome'); });
+after(() => b?.close());
+async function page() { const c = await b.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true }), p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); return { p, errs, done: async () => { assert.deepEqual(errs, []); await c.close(); } }; }
+const open = async (p: Page, name: string, buffer: Buffer, says: RegExp) => { await p.locator('#file').setInputFiles({ name, mimeType: '', buffer }); await p.waitForFunction((r) => new RegExp(r).test(document.querySelector('#toast')!.textContent!), says.source); };
+const set = (p: Page, o: Record<string, number>) => p.evaluate((o) => { for (const [k, v] of Object.entries(o)) { const i = document.getElementById(k) as HTMLInputElement; i.value = String(v); i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); } }, o);
+const film = (p: Page, title: string) => p.locator(`.frame[title="${title}"]`).click();
+async function save(p: Page, button: string, format = 'png') { await p.locator('#save').click(); await p.locator('#format').selectOption(format); const d = p.waitForEvent('download'); await p.locator(button).click(); const f = await d; return { name: f.suggestedFilename(), data: fs.readFileSync((await f.path())!) }; }
+const png = (w: number, h: number, f: (x: number, y: number) => number[]) => { const i = new PNG({ width: w, height: h }); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = f(x, y), o = (y * w + x) * 4; i.data[o] = c[0]; i.data[o + 1] = c[1]; i.data[o + 2] = c[2]; i.data[o + 3] = 255; } return PNG.sync.write(i); };
+const chart = png(512, 128, (x, y) => { const k = (y >> 3) * 64 + (x >> 3); return [(k * 37) % 256, (k * 91 + 40) % 256, (k * 151 + 90) % 256]; });
+const opts = { concurrency: 4, timeout: 60000 };
+
+test('app in the browser', opts, async (t) => { await Promise.all([
+  t.test('no film, no sliders: saved pixels equal the photo', async () => {
+    const { p, done } = await page(); await open(p, 'chart.png', chart, /Đã mở/); await film(p, 'Không dùng film');
+    const a = PNG.sync.read(chart).data, f = await save(p, '#savePhoto'), o = PNG.sync.read(f.data).data; assert.equal(f.name, 'chart-look.png');
+    let worst = 0; for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - o[i])); assert.ok(worst <= 1, 'worst ' + worst); await done();
+  }),
+  ...(['Fuji Velvia 50', 'Kodak Gold 200', 'Kodak Tri-X 400'] as const).map((name, n) => t.test('saved photo and .cube match the colour maths: ' + name, async () => {
+    const { p, done } = await page(); await open(p, 'chart.png', chart, /Đã mở/); await film(p, name);
+    const s = { contrast: 25, exposure: [60, -50, 0][n], temp: 20, saturation: [15, 0, 0][n], fade: 20 }; await set(p, { ...s, grain: 0, halation: 0 });
+    const l: Look = { ...neutral(), film: name.toLowerCase().replaceAll(' ', '-'), ...s }, fn = fullFn(l), a = PNG.sync.read(chart).data, o = PNG.sync.read((await save(p, '#savePhoto')).data).data;
+    const cube = parseCube(String((await save(p, '#saveCube')).data)); let sum = 0, cs = 0, k = 0, worst = 0;
+    for (let y = 4; y < 128; y += 8) for (let x = 4; x < 512; x += 8) { const i = (y * 512 + x) * 4, c = [a[i] / 255, a[i + 1] / 255, a[i + 2] / 255] as RGB, want = srgbToLab(fn(c)), d = deltaE2000(want, srgbToLab([o[i] / 255, o[i + 1] / 255, o[i + 2] / 255])); sum += d; worst = Math.max(worst, d); cs += deltaE2000(want, srgbToLab(sample(cube, c))); k++; }
+    console.log(`${name}: photo dE mean ${(sum / k).toFixed(3)} max ${worst.toFixed(2)}; cube dE mean ${(cs / k).toFixed(3)}`); assert.ok(sum / k < 0.5 && worst < 3 && cs / k < 0.6); await done();
+  })),
+  t.test('JPEG at Z50II size keeps EXIF, orientation reset, grain present', async () => {
+    const { p, done } = await page(), tiff = Buffer.alloc(26); tiff.write('II'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4); tiff.writeUInt16LE(1, 8); tiff.writeUInt16LE(0x112, 10); tiff.writeUInt16LE(3, 12); tiff.writeUInt32LE(1, 14); tiff.writeUInt16LE(6, 18);
+    const raw = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 5568; c.height = 3712; const x = c.getContext('2d')!; x.fillStyle = '#808080'; x.fillRect(0, 0, 5568, 3712); return c.toDataURL('image/jpeg', 0.9).split(',')[1]; }), 'base64');
+    const jpg = Buffer.concat([raw.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, 34]), Buffer.from('Exif\0\0'), tiff, raw.subarray(2)]); await open(p, 'DSC_0001.JPG', jpg, /Đã mở/);
+    const t0 = Date.now(), f = await save(p, '#savePhoto', 'jpeg'); console.log(`20.7 MP save: ${Date.now() - t0} ms, ${(f.data.length / 1e6).toFixed(1)} MB`); assert.equal(f.name, 'DSC_0001-kodak-portra-400.jpg');
+    const e = readExif(f.data)!; assert.ok(e); assert.equal(Buffer.from(e).readUInt16LE(28), 1);
+    const r = await p.evaluate(async (b64) => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b64)).blob()), c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d')!; x.drawImage(i, 1000, 1000, 200, 200, 0, 0, 200, 200); const d = x.getImageData(0, 0, 200, 200).data; let s = 0, q = 0; for (let k = 0; k < d.length; k += 4) { s += d[k + 1]; q += d[k + 1] ** 2; } const n = d.length / 4; return { w: i.width, h: i.height, sd: Math.sqrt(q / n - (s / n) ** 2) }; }, f.data.toString('base64'));
+    console.log('size and grain s.d.', r); assert.deepEqual([r.w, r.h], [3712, 5568]); assert.ok(r.sd > 1.5 && r.sd < 14); await done();
+  }),
+  t.test('halation: red ring around a light, dark areas far away untouched', async () => {
+    const { p, done } = await page(); await open(p, 'light.png', png(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 25 ? [255, 255, 255] : [20, 20, 20])), /Đã mở/); await film(p, 'Không dùng film'); await set(p, { halation: 70 });
+    const o = PNG.sync.read((await save(p, '#savePhoto')).data), at = (x: number) => [...o.data.subarray((200 * 600 + x) * 4, (200 * 600 + x) * 4 + 3)], ring = at(330), far = at(20);
+    console.log('halation ring', ring, 'far', far); assert.ok(ring[0] > ring[1] + 15 && ring[1] >= ring[2]); assert.ok(Math.max(...far) <= 22); await done();
+  }),
+  t.test('undo, redo, reload, keyboard, zoom, compare', async () => {
+    const { p, done } = await page(), v = () => p.locator('#contrast').inputValue(), chosen = () => p.locator('.frame[aria-pressed=true]').getAttribute('title');
+    await set(p, { contrast: 40 }); await p.keyboard.press('Control+z'); assert.equal(await v(), '0'); await p.keyboard.press('Control+y'); assert.equal(await v(), '40');
+    await film(p, 'Fuji Velvia 50'); await p.locator('#stage').click(); await p.keyboard.press('ArrowRight'); assert.notEqual(await chosen(), 'Fuji Velvia 50'); await p.keyboard.press('ArrowLeft'); assert.equal(await chosen(), 'Fuji Velvia 50');
+    await p.reload(); assert.equal(await v(), '40'); assert.equal(await chosen(), 'Fuji Velvia 50');
+    await p.waitForTimeout(600); const shot = async () => (await p.locator('#view').screenshot()).toString('base64'); const edited = await shot();
+    await p.locator('#hold').hover(); await p.mouse.down(); await p.waitForTimeout(80); assert.notEqual(await shot(), edited); await p.mouse.up(); await p.waitForTimeout(80); assert.equal(await shot(), edited);
+    await p.locator('#compare').click(); assert.ok(await p.locator('#split').isVisible()); assert.notEqual(await shot(), edited); await p.locator('#compare').click();
+    await p.locator('#actual').click(); assert.equal(await p.locator('#actual').getAttribute('aria-pressed'), 'true'); const z = await shot(); await p.mouse.move(400, 300); await p.mouse.down(); await p.mouse.move(300, 260, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(80); assert.notEqual(await shot(), z);
+    await p.locator('#fit').click(); await p.waitForTimeout(80); assert.equal(await shot(), edited); await done();
+  }),
+  t.test('own LUT: import, survives reload, travels inside a saved look', async () => {
+    const { p, done } = await page(); let cube = 'TITLE "Dao mau"\nLUT_3D_SIZE 2\n'; for (let i = 0; i < 8; i++) cube += `${1 - (i & 1)} ${1 - ((i >> 1) & 1)} ${1 - (i >> 2)}\n`;
+    await p.locator('#lookFile').setInputFiles({ name: 'x.cube', mimeType: '', buffer: Buffer.from(cube) }); await p.waitForFunction(() => /Đã nhập LUT "Dao mau"/.test(document.querySelector('#toast')!.textContent!));
+    await p.reload(); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Dao mau'); await set(p, { grain: 0 }); await open(p, 'chart.png', chart, /Đã mở/);
+    const a = PNG.sync.read(chart).data, o = PNG.sync.read((await save(p, '#savePhoto')).data).data; for (let i = 0; i < a.length; i += 4001) if (i % 4 < 3) assert.ok(Math.abs(255 - a[i] - o[i]) <= 1);
+    const look = (await save(p, '#saveLook')).data, q = await page(); await q.p.locator('#lookFile').setInputFiles({ name: 'l.json', mimeType: '', buffer: look }); await q.p.waitForFunction(() => /Đã nhập look\.$/.test(document.querySelector('#toast')!.textContent!)); assert.equal(await q.p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Dao mau'); await q.done(); await done();
+  }),
+  t.test('save, apply and delete a named look; bad files explain themselves', async () => {
+    const { p, done } = await page(); await set(p, { temp: 33 }); await p.locator('#lookName').fill('<b>Hoi An</b>'); await p.locator('#lookName').press('Enter'); await set(p, { temp: 0 }); await p.reload();
+    await p.locator('#mine button', { hasText: 'Hoi An' }).click(); assert.equal(await p.locator('#temp').inputValue(), '33'); assert.equal(await p.locator('#mine b').count(), 0); await p.locator('#mine button', { hasText: 'Xóa' }).click(); assert.equal(await p.locator('#mine li').count(), 0);
+    await open(p, 'a.txt.jpg', Buffer.from('hello'), /Không đọc được file này/); await open(p, 'a.nef', Buffer.from('hello'), /Không tìm thấy ảnh JPEG/); await open(p, 'a.cube', Buffer.from('LUT_1D_SIZE 2'), /LUT 1D/); await open(p, 'a.json', Buffer.from('{"a":'), /bị hỏng/); await done();
+  }),
+  t.test('NEF-style file opens its embedded JPEG upright', async () => {
+    const { p, done } = await page(), jpg = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; c.getContext('2d')!.fillRect(0, 0, 300, 200); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64');
+    const r = Buffer.alloc(100 + jpg.length), tag = (o: number, k: number, y: number, v: number) => { r.writeUInt16LE(k, o); r.writeUInt16LE(y, o + 2); r.writeUInt32LE(1, o + 4); r.writeUInt32LE(v, o + 8); };
+    r.write('II'); r.writeUInt16LE(42, 2); r.writeUInt32LE(8, 4); r.writeUInt16LE(2, 8); tag(10, 0x112, 3, 6); tag(22, 0x14a, 4, 40); r.writeUInt16LE(2, 40); tag(42, 0x201, 4, 100); tag(54, 0x202, 4, jpg.length); jpg.copy(r, 100);
+    await open(p, 'DSC.NEF', r, /200 × 300/); await done();
+  }),
+]); });

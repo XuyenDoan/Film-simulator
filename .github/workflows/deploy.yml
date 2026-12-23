@@ -1,0 +1,65 @@
+name: Test and deploy
+
+# Every push and pull request is tested. A push to main (which is what a merge is) also makes a release.
+# The home server looks for a new release every minute and puts it live. See deploy/README.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with: { name: page, path: film-look-lab.html, if-no-files-found: error }
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, browser, layout, server]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with: { name: page }
+      - run: npm test -- ${{ matrix.part }}
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: page }
+      - name: Publish the tested page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          newest=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // "build-0"')
+          if [ "${newest#build-}" -ge "$GITHUB_RUN_NUMBER" ]; then echo "A newer build is already live"; exit 0; fi
+          printf '{"version":%s,"commit":"%s","sha256":"%s"}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$(sha256sum film-look-lab.html | cut -d' ' -f1)" > version.json
+          cat version.json
+          gh release create "build-$GITHUB_RUN_NUMBER" film-look-lab.html version.json --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" --notes "Commit $GITHUB_SHA" --latest
