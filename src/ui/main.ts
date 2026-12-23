@@ -188,12 +188,14 @@ function drawMine() {
 const keep = () => {
   const film = filmById(look.film), name = nameBox.value.trim() || `${film?.name ?? cubeList.find((c) => c.id === look.film)?.title ?? 'Look'} ${saved.length + 1}`;
   saved = [{ name, look: structuredClone(look) }, ...saved.filter((s) => s.name !== name)]; nameBox.value = ''; drawMine();
-  toast(storeSaved(saved) ? `Đã lưu "${name}" trên thiết bị này.` : 'Bộ nhớ trình duyệt đã đầy hoặc bị chặn. Hãy dùng Lưu > Lưu look .json.');
+  toast(storeSaved(saved) ? `Đã lưu "${name}" trên thiết bị này.` : 'Bộ nhớ trình duyệt đã đầy hoặc bị chặn. Hãy bấm Xuất look .json để giữ lại.');
 };
 nameBox.onkeydown = (e) => { if (e.key === 'Enter') keep(); };
 section('mine', 'Look của tôi', el('div', { className: 'saveName' }, nameBox, el('button', { textContent: 'Lưu look', onclick: keep })), mine,
   el('div', { className: 'buttons' }, el('button', { textContent: 'Nhập .cube hoặc .json', onclick: () => lookFile.click() }), el('button', { textContent: 'Đặt lại tất cả', onclick: () => setLook(neutral()) })), lookFile,
   el('p', { className: 'hint', textContent: 'LUT .cube cần là loại dùng cho ảnh thường (sRGB/Rec.709). LUT cho V-Log hay N-Log sẽ ra màu sai.' }));
+section('mine', 'Xuất công thức màu', el('div', { className: 'buttons' }, el('button', { id: 'saveCube', textContent: 'Xuất LUT .cube' }), el('button', { id: 'saveLook', textContent: 'Xuất look .json' })),
+  el('p', { className: 'hint', textContent: 'Đây là file màu để dùng lại, không phải ảnh. LUT không chứa hạt film và halation; file look giữ đủ mọi thanh chỉnh.' }));
 drawMine();
 
 const TABS = [['film', 'Film'], ['texture', 'Hạt'], ['light', 'Ánh sáng'], ['colour', 'Màu'], ['frame', 'Khung'], ['mine', 'Của tôi']];
@@ -334,7 +336,7 @@ document.addEventListener('paste', (e) => { dropFiles(e.clipboardData?.files); }
 
 // ---------------------------------------------------------------- the roll
 interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; canvas: HTMLCanvasElement }
-const ROLL = 36; let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
+const ROLL = 36; const rollBox = $<HTMLDialogElement>('rollBox'), picks = new Map<RollShot, HTMLButtonElement>(); let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
 const lab = () => (darkroom ??= new Renderer(document.createElement('canvas'))); // its own renderer, so the photo on the stage stays put
 /** Going through the roll one photo at a time. `heading`: the photo being opened, so quick presses count on from it. */
 let heading: RollShot | null = null;
@@ -377,13 +379,13 @@ function drawRoll() {
   }));
 }
 const printShot = (s: RollShot, long: number, out?: HTMLCanvasElement) => { const r = lab(), k = long / Math.max(s.small.width, s.small.height); r.setImage(s.small); return r.render(Math.max(1, Math.round(s.small.width * k)), Math.max(1, Math.round(s.small.height * k)), out); };
-/** Reprint the contact sheet on screen, a few frames at a time. */
+/** Reprint the contact sheet on screen and the small prints in the save box, a few at a time. */
 function printRoll() {
-  if ($('roll').hidden || !roll.length) return;
-  const run = ++rollRun, todo = [...roll];
+  const todo: [RollShot, number, HTMLCanvasElement][] = [...(rollBox.open ? [...picks].map(([s, b]): [RollShot, number, HTMLCanvasElement] => [s, 240, b.querySelector('canvas')!]) : []), ...($('roll').hidden ? [] : roll.map((s): [RollShot, number, HTMLCanvasElement] => [s, 360, s.canvas]))];
+  if (!todo.length) return; const run = ++rollRun;
   const step = () => {
     if (run !== rollRun) return; const end = performance.now() + 14; lab().setLook(look, cubes, 17);
-    while (todo.length && performance.now() < end) { const s = todo.shift()!; printShot(s, 360, s.canvas); }
+    while (todo.length && performance.now() < end) printShot(...todo.shift()!);
     if (todo.length) requestAnimationFrame(step);
   };
   step();
@@ -427,7 +429,7 @@ async function encode(c: HTMLCanvasElement, type: string, exif: Uint8Array | nul
   return type === 'jpeg' && exif ? new Blob([insertExif(new Uint8Array(await blob.arrayBuffer()), exif) as BlobPart], { type: 'image/jpeg' }) : blob;
 }
 $('save').onclick = () => {
-  if (!$('roll').hidden && roll.length) return askRoll();
+  if (roll.length && (!$('roll').hidden || roll.includes(current!))) return askRoll();
   const o = outer(renderer, photo.shot, 0), long = Math.round(Math.max(o.w, o.h) * o.k);
   size.replaceChildren(...[long, 4096, 2048, 1080].filter((v, i) => !i || v < long).map((v, i) => el('option', { value: String(i ? v : 0), textContent: `${i ? '' : 'Lớn nhất: '}${Math.round((o.w * o.k * v) / long)} × ${Math.round((o.h * o.k * v) / long)}` })));
   box.showModal();
@@ -447,33 +449,43 @@ $('saveCube').onclick = () => working('saveCube', () => saveFile(new Blob([write
 $('saveLook').onclick = () => working('saveLook', () => { const c = cubeList.find((q) => q.id === look.film); return saveFile(new Blob([JSON.stringify({ app: 'film-look-lab', version: 1, look, ...(c && { cube: packCube(c) }) })], { type: 'application/json' }), lookName() + '.json'); });
 
 // The whole roll: each photo is opened, printed and saved in turn, so memory holds one at a time.
-const rollBox = $<HTMLDialogElement>('rollBox'), which = $<HTMLSelectElement>('rollWhich'), saveRoll = $<HTMLButtonElement>('saveRoll'), saveSheet = $<HTMLButtonElement>('saveSheet'); let rollJob = 0, share: File[] = [];
+const saveRoll = $<HTMLButtonElement>('saveRoll'), saveSheet = $<HTMLButtonElement>('saveSheet'), rollOptions = $<HTMLFieldSetElement>('rollOptions'); let rollJob = 0, share: File[] = [];
+/** Starts with the photo being looked at; from the contact sheet, with the circled ones, or all if none is circled. */
 function askRoll() {
-  const n = roll.filter((s) => s.marked).length; share = [];
-  which.replaceChildren(...(n ? [el('option', { value: 'marked', textContent: `Đã khoanh (${n})` })] : []), el('option', { value: 'all', textContent: `Cả cuộn (${roll.length})` }));
-  rollReady(); rollBox.showModal();
+  const marked = roll.filter((s) => s.marked), viewing = $('roll').hidden; picks.clear();
+  $('picks').replaceChildren(...roll.map((s, i) => {
+    const b = el('button', { title: s.file.name, onclick: () => { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); repick(); } }, el('canvas'), el('b', { textContent: String(i + 1) }));
+    b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>'); b.setAttribute('aria-label', `Kiểu ${i + 1}, ${s.file.name}`); picks.set(s, b); return el('li', {}, b);
+  }));
+  $('pickOpen').hidden = !viewing; $('pickMarked').hidden = !marked.length; $('pickMarked').textContent = `Đã khoanh (${marked.length})`; $('pickAll').textContent = `Cả cuộn (${roll.length})`;
+  choose((s) => (viewing ? s === current : !marked.length || s.marked)); rollBox.showModal(); printRoll();
+  if (viewing) picks.get(current!)?.scrollIntoView({ block: 'nearest' });
 }
-const chosen = () => roll.map((s, i) => ({ s, i })).filter(({ s }) => which.value === 'all' || s.marked);
-function rollReady() { saveRoll.textContent = share.length ? `Chia sẻ ${share.length} ảnh` : `Lưu ${chosen().length} ảnh`; for (const b of [saveRoll, saveSheet, which, $<HTMLSelectElement>('rollSize')]) b.disabled = false; $('closeRoll').textContent = 'Đóng'; }
-which.onchange = $('rollSize').onchange = () => { share = []; rollReady(); };
+const choose = (want: (s: RollShot) => boolean) => { for (const [s, b] of picks) b.setAttribute('aria-pressed', String(want(s))); repick(); };
+$('pickOpen').onclick = () => choose((s) => s === current); $('pickMarked').onclick = () => choose((s) => s.marked); $('pickAll').onclick = () => choose(() => true); $('pickNone').onclick = () => choose(() => false);
+const chosen = () => roll.map((s, i) => ({ s, i })).filter(({ s }) => picks.get(s)?.getAttribute('aria-pressed') === 'true');
+function rollReady() { const n = chosen().length; saveRoll.textContent = share.length ? `Chia sẻ ${share.length} ảnh` : n ? `Lưu ${n} ảnh` : 'Chưa chọn ảnh'; saveRoll.disabled = !n; rollOptions.disabled = false; $('closeRoll').textContent = 'Đóng'; }
+const repick = () => { share = []; rollReady(); };
+$('rollSize').onchange = $('rollFormat').onchange = repick;
 const stopRoll = () => { rollJob++; rollBox.close(); }; $('closeRoll').onclick = stopRoll; rollBox.addEventListener('cancel', () => { rollJob++; });
 saveRoll.onclick = async () => {
   if (share.length) { try { await navigator.share({ files: share }); toast(`Đã chia sẻ ${share.length} ảnh.`); rollBox.close(); } catch (e) { if ((e as Error).name !== 'AbortError') toast('Máy không nhận từng này ảnh một lúc. Hãy chọn cỡ nhỏ hơn hoặc khoanh ít tấm hơn.', 9000); } return; }
-  const job = ++rollJob, list = chosen(), long = +$<HTMLSelectElement>('rollSize').value, bad: string[] = [], files: File[] = []; let done = 0;
-  rollRun++; for (const b of [saveRoll, saveSheet, which, $<HTMLSelectElement>('rollSize')]) b.disabled = true; $('closeRoll').textContent = 'Dừng';
-  const together = iOS && !window.claude?.use && !!navigator.canShare; // iPhone: one share sheet for all of them
+  const job = ++rollJob, list = chosen(), long = +$<HTMLSelectElement>('rollSize').value, type = $<HTMLSelectElement>('rollFormat').value, bad: string[] = [], files: File[] = []; let done = 0, declined = false;
+  rollRun++; saveRoll.disabled = rollOptions.disabled = true; $('closeRoll').textContent = 'Dừng';
+  const together = list.length > 1 && iOS && !window.claude?.use && !!navigator.canShare; // iPhone: one share sheet for all of them
   for (const { s, i } of list) {
     saveRoll.textContent = `Đang in ảnh ${done + bad.length + 1}/${list.length}…`; await new Promise((r) => setTimeout(r, 30));
     if (job !== rollJob) break;
     try {
       const { bitmap, exif, shot, name } = await openPhoto(s.file), img = cut(await fitDevice(bitmap), s.crop), r = lab(); r.setLook(look, cubes, 33); r.setImage(img); if ('close' in img) img.close();
-      const blob = await encode(compose(r, shot, i + 1, long), 'jpeg', exif), file = `${String(i + 1).padStart(2, '0')}-${name}-${lookName()}.jpg`; if (job !== rollJob) break;
-      if (together) files.push(new File([blob], file, { type: 'image/jpeg' })); else { if (!(await saveFile(blob, file))) break; await new Promise((r) => setTimeout(r, 250)); }
+      const blob = await encode(compose(r, shot, i + 1, long), type, exif), file = `${String(i + 1).padStart(2, '0')}-${name}-${lookName()}.${type === 'jpeg' ? 'jpg' : 'png'}`; if (job !== rollJob) break;
+      if (together) files.push(new File([blob], file, { type: blob.type })); else { if (!(await saveFile(blob, file))) { declined = true; break; } await new Promise((r) => setTimeout(r, 250)); }
       done++;
     } catch { bad.push(s.file.name); }
   }
   printRoll(); const failed = bad.length ? ` Không lưu được: ${bad.join(', ')}.` : '';
   if (job !== rollJob) return toast(together ? 'Đã dừng.' : `Đã dừng sau ${done} ảnh.`);
+  if (declined && !done) return rollReady(); // the person closed the share sheet: leave the choice as it was
   if (files.length && navigator.canShare({ files })) { share = files; rollReady(); if (failed) toast(failed.trim(), 9000); return; }
   if (files.length) { rollReady(); return toast('Máy không nhận từng này ảnh một lúc. Hãy chọn cỡ nhỏ hơn hoặc khoanh ít tấm hơn.', 9000); }
   rollBox.close(); toast(`Đã lưu ${done}/${list.length} ảnh.` + failed, failed ? 12000 : 4500);

@@ -9,6 +9,10 @@ Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` tr�
 - **Máy tính:** nhấp đúp `Mo Film Look Lab.cmd`, hoặc mở `film-look-lab.html` bằng Edge/Chrome/Firefox. Không cần mạng.
 - **Điện thoại cùng Wi-Fi:** nhấp đúp `Mo cho dien thoai cung Wi-Fi.cmd` (cần Node.js) rồi gõ địa chỉ hiện ra vào trình duyệt điện thoại.
 
+## Lưu ảnh
+
+Nút **Lưu ảnh** ở góc trên lưu ảnh đã chỉnh ra JPEG hoặc PNG. File công thức màu (`.cube`, `.json`) nằm riêng ở mục **Của tôi**, phần **Xuất công thức màu**.
+
 ## Kệ film
 
 Bấm cuộn film cạnh dải ảnh thử để mở **kệ film**. Vuốt, lăn chuột, dùng phím mũi tên hoặc thanh trượt để đổi cuộn; cuộn ở giữa thò ra một khung film có ảnh của bạn với màu film đó. Bấm **Lắp film này**, bấm thẳng vào cuộn, hoặc Enter để dùng. Nhãn cuộn film do dự án tự vẽ, không phải bao bì thật; tên film thuộc về hãng sản xuất.
@@ -19,7 +23,7 @@ Mục **Hạt** có ba lựa chọn: **Theo film**, **Nhẹ**, **Không hạt**;
 
 ## Cuộn film, khung và ngày tháng
 
-- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. **Lưu** ra từng tấm hoặc cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
+- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. Bấm **Lưu ảnh** rồi chọn tấm muốn lưu: ảnh đang mở, các tấm đã khoanh, cả cuộn, hoặc bấm từng ảnh nhỏ; cũng lưu được cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
 - **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
 
 ## Cắt, xoay và film yêu thích
