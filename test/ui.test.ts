@@ -6,7 +6,8 @@ import { fullFn, neutral, type Look } from '../src/engine/look.ts'; import { del
 const url = pathToFileURL(path.resolve('film-look-lab.html')).href; let b: Browser;
 before(async () => { for (const channel of ['msedge', 'chrome']) try { b = await chromium.launch({ channel, args: ['--enable-unsafe-swiftshader'] }); return; } catch { /* next */ } throw new Error('Cần Edge hoặc Chrome'); });
 after(() => b?.close());
-async function page() { const c = await b.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true }), p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); return { p, errs, done: async () => { assert.deepEqual(errs, []); await c.close(); } }; }
+const SLOW = 120000; // without a graphics card a 20 MP save alone takes half a minute
+async function page() { const c = await b.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true }); c.setDefaultTimeout(SLOW); const p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); return { p, errs, done: async () => { assert.deepEqual(errs, []); await c.close(); } }; }
 const open = async (p: Page, name: string, buffer: Buffer, says: RegExp) => { await p.locator('#file').setInputFiles({ name, mimeType: '', buffer }); await p.waitForFunction((r) => new RegExp(r).test(document.querySelector('#toast')!.textContent!), says.source); };
 const set = (p: Page, o: Record<string, number>) => p.evaluate((o) => { for (const [k, v] of Object.entries(o)) { const i = document.getElementById(k) as HTMLInputElement; i.value = String(v); i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); } }, o);
 const film = (p: Page, title: string) => p.locator(`.frame[title="${title}"]`).click();
@@ -104,10 +105,11 @@ const opts = { concurrency: 4, timeout: 240000 };
     await p.locator('#file').setInputFiles([...raw.map((r, i) => ({ name: `DSC_${i + 1}.JPG`, mimeType: 'image/jpeg', buffer: withExif(r, days[i]) })), { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }]);
     await p.waitForFunction(() => /Cuộn film có 3 kiểu.*Không đọc được: broken\.jpg/.test(document.querySelector('#toast')!.textContent!));
     assert.deepEqual(await p.locator('.shot').evaluateAll((l) => l.map((e) => (e as HTMLElement).title)), ['DSC_2.JPG', 'DSC_3.JPG', 'DSC_1.JPG']);
-    const look = () => p.locator('.shot canvas').evaluateAll((l) => l.map((c) => [...(c as HTMLCanvasElement).getContext('2d')!.getImageData(50, 50, 1, 1).data].slice(0, 3))); await p.waitForTimeout(500); const before = await look(); assert.ok(before[0][1] > before[0][0] && before[1][2] > before[1][0] && before[2][0] > before[2][1], JSON.stringify(before));
-    await film(p, 'Kodak Tri-X 400'); await p.waitForTimeout(600); for (const c of await look()) assert.ok(Math.max(...c) - Math.min(...c) <= 2, 'every frame follows the film: ' + c);
+    const look = () => p.locator('.shot canvas').evaluateAll((l) => l.map((c) => [...(c as HTMLCanvasElement).getContext('2d')!.getImageData(50, 50, 1, 1).data].slice(0, 3))); const settles = async (ok: (c: number[][]) => boolean, what: string) => { let c: number[][] = []; for (let i = 0; i < 300; i++) { c = await look(); if (ok(c)) return; await p.waitForTimeout(100); } assert.fail(what + ' ' + JSON.stringify(c)); };
+    await settles((c) => c[0][1] > c[0][0] && c[1][2] > c[1][0] && c[2][0] > c[2][1], 'frames show their photos');
+    await film(p, 'Kodak Tri-X 400'); await settles((l) => l.every((c) => Math.max(...c) > 0 && Math.max(...c) - Math.min(...c) <= 2), 'every frame follows the film');
     const got: { name: string; data: Buffer }[] = []; p.on('download', async (d) => { const f = await d.path(); got.push({ name: d.suggestedFilename(), data: fs.readFileSync(f!) }); });
-    const wait = async (n: number) => { for (let i = 0; i < 200 && got.length < n; i++) await p.waitForTimeout(100); assert.equal(got.length, n); };
+    const wait = async (n: number) => { for (let i = 0; i < 900 && got.length < n; i++) await p.waitForTimeout(100); assert.equal(got.length, n); };
     await p.locator('.mark').nth(2).click(); await p.locator('#save').click(); assert.equal(await p.locator('#saveRoll').textContent(), 'Lưu 1 ảnh'); await p.locator('#saveRoll').click(); await wait(1); assert.equal(got[0].name, '03-DSC_1-kodak-tri-x-400.jpg'); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
     await p.locator('#save').click(); await p.locator('#rollWhich').selectOption('all'); await p.locator('#rollSize').selectOption('1080'); await p.locator('#saveRoll').click(); await wait(4); assert.deepEqual(got.slice(1).map((g) => g.name).sort(), ['01-DSC_2-kodak-tri-x-400.jpg', '02-DSC_3-kodak-tri-x-400.jpg', '03-DSC_1-kodak-tri-x-400.jpg']); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
     assert.ok(got.every((g) => readShot(readExif(g.data)!, 10)!.taken.startsWith('2026-12-2')));
@@ -117,7 +119,7 @@ const opts = { concurrency: 4, timeout: 240000 };
     await p.locator('#rollClear').click(); await p.locator('#toRoll').click(); assert.ok(await p.locator('#rollPick').isVisible()); await done();
   });
   job('a roll holds 36; an iPhone shares it in one go', async () => {
-    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' }), p = await c.newPage();
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' }); c.setDefaultTimeout(SLOW); const p = await c.newPage();
     await p.addInitScript(() => { const w = window as unknown as { shared: string[] }; Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { w.shared = d.files!.map((f) => f.name); } }); });
     await p.goto(url); const [r] = await jpegs(p, [[300, 200, '#888']]); await p.locator('#file').setInputFiles(Array.from({ length: 38 }, (_, i) => ({ name: `P${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(r, 'base64') })));
     await p.waitForFunction(() => /36 kiểu.*2 ảnh bị bỏ lại/.test(document.querySelector('#toast')!.textContent!)); assert.equal(await p.locator('.shot').count(), 36); assert.equal(await p.locator('.shot').nth(9).getAttribute('title'), 'P10.jpg'); assert.ok(!(await p.locator('#rollAdd').isVisible()));
