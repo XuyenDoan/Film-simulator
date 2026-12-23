@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [engine, browser, layout, server]
+        part: [engine, layout, server, 'browser:1/4', 'browser:2/4', 'browser:3/4', 'browser:4/4']
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
