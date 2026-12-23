@@ -9,10 +9,19 @@ Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` tr�
 - **Máy tính:** nhấp đúp `Mo Film Look Lab.cmd`, hoặc mở `film-look-lab.html` bằng Edge/Chrome/Firefox. Không cần mạng.
 - **Điện thoại cùng Wi-Fi:** nhấp đúp `Mo cho dien thoai cung Wi-Fi.cmd` (cần Node.js) rồi gõ địa chỉ hiện ra vào trình duyệt điện thoại.
 
+## Kệ film
+
+Bấm cuộn film cạnh dải ảnh thử để mở **kệ film**. Vuốt, lăn chuột, dùng phím mũi tên hoặc thanh trượt để đổi cuộn; cuộn ở giữa thò ra một khung film có ảnh của bạn với màu film đó. Bấm **Lắp film này**, bấm thẳng vào cuộn, hoặc Enter để dùng. Nhãn cuộn film do dự án tự vẽ, không phải bao bì thật; tên film thuộc về hãng sản xuất.
+
 ## Cuộn film, khung và ngày tháng
 
 - **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng. **Lưu** ra từng tấm hoặc cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
 - **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
+
+## Cắt, xoay và film yêu thích
+
+- **Cắt, xoay:** kéo góc hoặc cạnh khung, chọn tỉ lệ, chỉnh nghiêng tới 20°, xoay 90°, lật gương. Mở lại lúc nào cũng sửa được từ ảnh gốc. Trong cuộn film, mỗi ảnh giữ phần cắt riêng. Phần cắt không nằm trong Hoàn tác và mất khi tải lại trang.
+- **Film yêu thích:** bấm ngôi sao trên film đang chọn, film sẽ có ở nhóm **Yêu thích**. Danh sách được nhớ trên thiết bị.
 
 ## Dùng với Nikon Z50II
 
@@ -22,7 +31,7 @@ Nếu vừa tải mã nguồn về, chạy `npm install` và `npm run build` tr�
 
 ## Thứ tự xử lý màu
 
-`ảnh → ánh sáng tuyến tính → phơi sáng + cân bằng trắng → halation → 8 dải màu → film → tông → độ rực → hạt film`
+`ảnh → cắt, xoay → ánh sáng tuyến tính → phơi sáng + cân bằng trắng → halation → 8 dải màu → film → tông → độ rực → hạt film`
 
 | Ý tưởng tham khảo từ NOVA | Cách làm ở đây |
 |---|---|

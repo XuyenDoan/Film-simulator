@@ -4,8 +4,12 @@ import { parseCube, writeCube, type Lut3D } from '../engine/lut.ts';
 import { BANDS, bakeFull, fullFn, neutral, RANGES, sanitize, type Look, type Slider } from '../engine/look.ts';
 import { insertExif, openPhoto, type Photo, type Shot } from '../engine/files.ts';
 import { active, captionOf, contactSheet, drawFinish, FRAMES, margins, RING, type Finish } from '../engine/finish.ts';
+import { cropSize, cutPhoto, isWhole, turnedSize, type Crop } from '../engine/crop.ts';
+import { closeCrop, editCrop } from './crop.ts';
+import { drawCanister, type Roll } from './canister.ts';
+import { openShelf } from './shelf.ts';
 import { samplePhoto } from './sample.ts';
-import { loadCubes, loadFinish, loadLook, loadSaved, packCube, storeCubes, storeFinish, storeLook, storeSaved, unpackCube, type Cube } from './store.ts';
+import { loadCubes, loadFavs, loadFinish, loadLook, loadSaved, packCube, storeCubes, storeFavs, storeFinish, storeLook, storeSaved, unpackCube, type Cube } from './store.ts';
 
 interface Downloads { save(r: { filename: string; data: Blob }): Promise<unknown> }
 declare global { interface Window { claude?: { use?: (n: string) => Promise<unknown> } } }
@@ -122,13 +126,14 @@ const undo = () => { const s = past.pop(); if (s) { future.push(committed); rest
 function syncHistory() { $<HTMLButtonElement>('undo').disabled = !past.length; $<HTMLButtonElement>('redo').disabled = !future.length; }
 $('undo').onclick = undo; $('redo').onclick = redo;
 function setLook(l: Look) { look = known(l); commit(); syncAll(); refresh(); }
-function chooseFilm(id: string) {
+function withFilm(id: string): Look {
   const from = filmById(look.film), to = filmById(id), l = { ...look, film: id, strength: 100 };
   // grain and halation follow the film until the user sets their own
   if (l.grain === (from?.grain ?? 0)) l.grain = to?.grain ?? 0;
   if (l.halation === (from?.halation ?? 0)) l.halation = to?.halation ?? 0;
-  setLook(l);
+  return l;
 }
+const chooseFilm = (id: string) => setLook(withFilm(id));
 
 // ---------------------------------------------------------------- controls
 const syncs: (() => void)[] = [];
@@ -200,26 +205,47 @@ function drawCurve() {
 }
 
 // ---------------------------------------------------------------- contact sheet
-const SHELVES: [string, string][] = [['all', 'Tất cả'], ['negative', 'Âm bản màu'], ['slide', 'Dương bản'], ['bw', 'Đen trắng'], ['cube', 'LUT của tôi']];
-let shelf = 'all'; const frames = new Map<string, HTMLButtonElement>();
+const SHELVES: [string, string][] = [['all', 'Tất cả'], ['fav', 'Yêu thích'], ['negative', 'Âm bản màu'], ['slide', 'Dương bản'], ['bw', 'Đen trắng'], ['cube', 'LUT của tôi']];
+let shelf = 'all'; const favs = loadFavs(), frames = new Map<string, HTMLButtonElement>();
 for (const [id, t] of SHELVES) { const b = el('button', { textContent: t, onclick: () => { shelf = id; syncShelf(); } }); b.dataset.id = id; $('shelves').append(b); }
 function frame(id: string, name: string, side: string, group: Shelf | 'cube' | 'none') {
   const title = group === 'cube' || !side ? name : `${side} ${name}`, b = el('button', { className: 'frame', title, onclick: () => chooseFilm(id) }, el('span', {}, el('b', { textContent: name }), el('small', { textContent: side })), el('canvas', { width: 272, height: 182 }));
   b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 140 130" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M22 9C58 1 108 3 128 13c12 9 11 88 3 104-14 13-98 14-118 5C2 108 3 30 9 16c7-9 44-14 84-12"/></svg>');
-  b.dataset.group = group; b.setAttribute('aria-label', title); frames.set(id, b); return b;
+  b.dataset.group = group; b.setAttribute('aria-label', title); frames.set(id, b); const cell = el('div', { className: 'cell' }, b); if (group === 'none') return cell;
+  const star = el('button', { className: 'star', onclick: () => toggleFav(id) });
+  star.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.7l6.4-.8z"/></svg>'; star.setAttribute('aria-label', 'Yêu thích ' + title);
+  cell.append(star); syncStar(id, star); return cell;
 }
+function syncStar(id: string, star = frames.get(id)?.nextElementSibling as HTMLElement | null) { if (!star) return; const on = favs.has(id); star.setAttribute('aria-pressed', String(on)); star.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'; }
+function toggleFav(id: string) { if (!favs.delete(id)) favs.add(id); const kept = storeFavs(favs); syncStar(id); syncShelves(); if (!kept) toast('Bộ nhớ trình duyệt đã đầy hoặc bị chặn nên dấu yêu thích sẽ mất khi đóng ứng dụng.'); }
 function buildStrip() {
   frames.clear(); $('strip').replaceChildren(frame('none', 'Không dùng film', '', 'none'), ...cubeList.map((c) => frame(c.id, c.title, 'LUT', 'cube')), ...['negative', 'slide', 'bw'].flatMap((s) => FILMS.filter((f) => f.shelf === s)).map((f) => frame(f.id, f.name, f.brand, f.shelf)));
   syncShelf(); syncFrames();
 }
+function syncShelves() { for (const b of $('shelves').children as Iterable<HTMLElement>) { const id = b.dataset.id; b.setAttribute('aria-pressed', String(id === shelf)); if (id !== shelf) b.hidden = (id === 'cube' && !cubeList.length) || (id === 'fav' && ![...favs].some((f) => frames.has(f))); } }
+/** A film whose star was just taken away stays on the favourites shelf until the shelf is opened again, so a slip is easy to undo. */
 function syncShelf() {
-  for (const b of $('shelves').children as Iterable<HTMLElement>) { b.setAttribute('aria-pressed', String(b.dataset.id === shelf)); if (b.dataset.id === 'cube') b.hidden = !cubeList.length; }
-  for (const b of frames.values()) b.hidden = shelf !== 'all' && b.dataset.group !== shelf && b.dataset.group !== 'none';
+  syncShelves();
+  for (const [id, b] of frames) b.parentElement!.hidden = shelf !== 'all' && b.dataset.group !== 'none' && (shelf === 'fav' ? !favs.has(id) : b.dataset.group !== shelf);
   $('strip').scrollLeft = 0; showChosen();
 }
 function syncFrames() { for (const [id, b] of frames) b.setAttribute('aria-pressed', String(id === look.film)); }
-function showChosen() { const b = frames.get(look.film), s = $('strip'); if (b && !b.hidden && s.clientWidth) { const x = b.offsetLeft - s.offsetLeft; if (x < s.scrollLeft || x + b.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = x - (s.clientWidth - b.offsetWidth) / 2; } }
+function showChosen() { const b = frames.get(look.film), s = $('strip'); const cell = b?.parentElement; if (b && cell && !cell.hidden && s.clientWidth) { const x = cell.offsetLeft - s.offsetLeft; if (x < s.scrollLeft || x + b.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = x - (s.clientWidth - b.offsetWidth) / 2; } }
 syncs.push(() => { syncFrames(); showChosen(); });
+
+// The canister beside the strip is the film in use, and the way to the shelf.
+const rollOf = (id: string): Roll => { const f = filmById(id), c = cubeList.find((q) => q.id === id); return f ? { id, brand: f.brand, name: f.name, group: f.shelf, iso: f.iso } : c ? { id, brand: '', name: c.title, group: 'cube', iso: 0 } : { id: 'none', brand: '', name: 'Không dùng film', group: 'none', iso: 0 }; };
+const canister = $('canister'); let loaded = '';
+function drawLoaded() {
+  const c = canister.querySelector('canvas')!, w = c.clientWidth, h = c.clientHeight, k = dpr(), key = [look.film, w, h, k].join(); if (!w || key === loaded) return; const before = loaded.split(',')[0]; loaded = key;
+  c.width = w * k; c.height = h * k; const x = c.getContext('2d')!; x.scale(k, k); const u = Math.min(w / 28, h / 58); drawCanister(x, rollOf(look.film), w / 2, h / 2 + 26 * u, u, 0, false); canister.setAttribute('aria-label', `Kệ film, đang dùng ${filmName()}`);
+  if (before && before !== look.film) { canister.classList.remove('in'); void canister.offsetWidth; canister.classList.add('in'); }
+}
+syncs.push(drawLoaded); new ResizeObserver(drawLoaded).observe(canister); void document.fonts.ready.then(() => { loaded = ''; drawLoaded(); });
+canister.onclick = () => openShelf({
+  rolls: () => [...frames.keys()].map(rollOf), chosen: () => look.film, thumb: (id) => frames.get(id)?.querySelector('canvas') ?? null, isFav: (id) => favs.has(id), toggleFav, load: chooseFilm,
+  print: (id) => { const k = Math.max(864 / renderer.width, 576 / renderer.height); renderer.setLook(withFilm(id), cubes, 17); const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k))); renderer.setLook(look, cubes, 33); return c; },
+});
 
 let sheet = 0;
 /** Print the open photo through every film, a few frames at a time so the page stays responsive. */
@@ -239,25 +265,44 @@ function printSheet() {
 }
 
 // ---------------------------------------------------------------- opening
-/** Shrink a picture this device cannot hold. */
-async function fitDevice(img: ImageBitmap | HTMLCanvasElement, long = maxSide) {
-  const k = Math.min(1, long / Math.max(img.width, img.height), Math.sqrt(maxArea / (img.width * img.height))); if (k === 1) return img;
-  const small = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.floor(img.width * k)), resizeHeight: Math.max(1, Math.floor(img.height * k)), resizeQuality: 'high' }); if ('close' in img) img.close(); return small;
+/** Shrink a picture this device cannot hold. keep: leave the original open and always return a copy. */
+type Picture = ImageBitmap | HTMLCanvasElement;
+async function fitDevice(img: Picture, long = maxSide, keep = false): Promise<Picture> {
+  const k = Math.min(1, long / Math.max(img.width, img.height), Math.sqrt(maxArea / (img.width * img.height))); if (k === 1) return keep ? createImageBitmap(img) : img;
+  const small = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.floor(img.width * k)), resizeHeight: Math.max(1, Math.floor(img.height * k)), resizeQuality: 'high' }); if (!keep && 'close' in img) img.close(); return small;
 }
-async function show(img: ImageBitmap | HTMLCanvasElement) {
-  fullW = img.width; fullH = img.height; img = await fitDevice(img);
-  renderer.setImage(img); const smaller = img.width < fullW; if ('close' in img) img.close();
+const cut = (img: Picture, c: Crop | null): Picture => { if (!c) return img; const out = cutPhoto(img, c); if ('close' in img) img.close(); return out; };
+/** The open photo is kept only as cropped; `source` reads the whole one again when the crop is edited. */
+let source: () => Promise<Picture> = async () => samplePhoto(), crop: Crop | null = null, current: RollShot | null = null;
+/** Returns the size the whole photo was shrunk to, if this device could not hold it. */
+async function show(img: Picture) {
+  fullW = img.width; fullH = img.height; img = await fitDevice(img); const size = img.width < fullW ? `${img.width} × ${img.height}` : ''; img = cut(img, crop);
+  renderer.setImage(img); if ('close' in img) img.close();
   zoom = 0; cx = cy = 0.5; refresh(); printSheet();
-  return smaller;
+  return size;
 }
+$('toCrop').onclick = async () => {
+  const from = source;
+  try {
+    const img = await fitDevice(await from()), w = img.width, h = img.height, small = await fitDevice(img, 1600); if (source !== from) return;
+    const r = lab(); r.setLook(look, cubes, 33); r.setImage(small); const preview = r.render(small.width, small.height); if ('close' in small) small.close();
+    editCrop(preview, w, h, crop, async (c) => {
+      try {
+        const whole = await from(); if (source !== from) return; const next = isWhole(c) ? null : c;
+        if (current) { const s = current, k = await fitDevice(whole, Math.min(maxSide, Math.ceil(960 / Math.max(0.05, c.w, c.h))), true), p = cut(k, next), q = await fitDevice(p, 640, true); for (const x of [k, p, s.small]) if ('close' in x) x.close(); s.small = q; s.crop = next; if (source !== from) return; }
+        crop = next; await show(whole); toast(crop ? `Đã cắt còn ${cropSize(crop, ...turnedSize(crop, w, h)).join(' × ')}. Bấm Cắt, xoay để sửa lại.` : 'Ảnh đang giữ nguyên cỡ gốc.');
+      } catch (e) { toast(message(e), 9000); }
+    });
+  } catch (e) { toast(message(e), 9000); }
+};
 let opening = 0;
-async function open(file: File, number = 1) {
+async function open(file: File, number = 1, from: RollShot | null = null) {
   if (/\.(cube|json|txt)$/i.test(file.name)) return importLook(file);
   const turn = ++opening; toast('Đang mở ảnh…', 60000);
   try {
     const { bitmap, ...rest } = await openPhoto(file); if (turn !== opening) return bitmap.close();
-    photo = rest; frameNo = number; const smaller = await show(bitmap); syncAll(); showRoll(false); $('fileName').textContent = file.name; $('note').hidden = true;
-    toast(rest.fromRaw ? `Đã mở ảnh JPEG ${fullW} × ${fullH} có sẵn trong file RAW. Ảnh này đã mang màu Picture Control của máy.` : smaller ? `Ảnh ${fullW} × ${fullH} vượt giới hạn của thiết bị nên được thu còn ${renderer.width} × ${renderer.height}.` : `Đã mở ${file.name}.`, rest.fromRaw || smaller ? 9000 : 2000);
+    closeCrop(); source = async () => (await openPhoto(file)).bitmap; crop = from?.crop ?? null; current = from; photo = rest; frameNo = number; const smaller = await show(bitmap); syncAll(); showRoll(false); $('fileName').textContent = file.name; $('note').hidden = true;
+    toast(rest.fromRaw ? `Đã mở ảnh JPEG ${fullW} × ${fullH} có sẵn trong file RAW. Ảnh này đã mang màu Picture Control của máy.` : smaller ? `Ảnh ${fullW} × ${fullH} vượt giới hạn của thiết bị nên được thu còn ${smaller}.` : `Đã mở ${file.name}.`, rest.fromRaw || smaller ? 9000 : 2000);
   } catch (e) { if (turn === opening) toast(message(e), 9000); }
 }
 async function importLook(file: File) {
@@ -276,7 +321,7 @@ async function importLook(file: File) {
 function addCube(c: Cube) { cubeList.unshift(c); cubes.set(c.id, c.lut); const ok = storeCubes(cubeList); buildStrip(); printSheet(); return ok; }
 const pick = (input: HTMLInputElement, use: (f: File[]) => void) => { input.onchange = () => { const f = [...(input.files ?? [])]; input.value = ''; if (f.length) use(f); }; };
 const openFiles = (f: File[]) => { if (f.length === 1) void open(f[0]); else if (f.length) void loadRoll(f, false); };
-const dropFiles = (list?: FileList | null) => { const f = [...(list ?? [])]; if (f.length && !$('roll').hidden && !f.some((q) => /\.(cube|json|txt)$/i.test(q.name))) void loadRoll(f, true); else openFiles(f); };
+const dropFiles = (list?: FileList | null) => { if (document.querySelector('dialog[open]')) return; const f = [...(list ?? [])]; if (f.length && !$('roll').hidden && !f.some((q) => /\.(cube|json|txt)$/i.test(q.name))) void loadRoll(f, true); else openFiles(f); };
 pick($<HTMLInputElement>('file'), openFiles); pick(lookFile, (f) => void importLook(f[0])); $('open').onclick = () => $('file').click();
 document.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drop'); });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) stage.classList.remove('drop'); });
@@ -284,7 +329,7 @@ document.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.r
 document.addEventListener('paste', (e) => { dropFiles(e.clipboardData?.files); });
 
 // ---------------------------------------------------------------- the roll
-interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; canvas: HTMLCanvasElement }
+interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; canvas: HTMLCanvasElement }
 const ROLL = 36; let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
 const lab = () => (darkroom ??= new Renderer(document.createElement('canvas'))); // its own renderer, so the photo on the stage stays put
 function showRoll(on: boolean) { $('roll').hidden = !on; if (on) { drawRoll(); printRoll(); } }
@@ -295,13 +340,13 @@ async function loadRoll(files: File[], add: boolean) {
   const fresh: RollShot[] = [], bad: string[] = [], take = images.slice(0, room);
   for (const [i, file] of take.entries()) {
     toast(`Đang tráng cuộn film… ${i + 1}/${take.length}`, 60000);
-    try { const { bitmap, shot } = await openPhoto(file), small = await fitDevice(bitmap, 640); if (turn !== rollTurn) return; fresh.push({ file, small, shot, marked: false, canvas: el('canvas') }); } catch { bad.push(file.name); }
+    try { const { bitmap, shot } = await openPhoto(file), small = await fitDevice(bitmap, 640); if (turn !== rollTurn) return; fresh.push({ file, small, shot, marked: false, crop: null, canvas: el('canvas') }); } catch { bad.push(file.name); }
     if (turn !== rollTurn) return;
   }
   if (!fresh.length) return toast('Không đọc được ảnh nào. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.', 9000);
   roll = add ? [...roll, ...fresh] : fresh;
   if (roll.every((s) => s.shot?.taken)) roll.sort((a, b) => a.shot!.taken.localeCompare(b.shot!.taken)); // the order they were taken
-  if (!add) { await open(roll[0].file, 1); if (turn !== rollTurn) return; }
+  if (!add) { await open(roll[0].file, 1, roll[0]); if (turn !== rollTurn) return; }
   showRoll(true);
   const over = images.length - take.length;
   toast(`Cuộn film có ${roll.length} kiểu. Đổi film bên dưới, cả cuộn đổi theo.` + (over > 0 ? ` Một cuộn chỉ có 36 kiểu nên ${over} ảnh bị bỏ lại.` : '') + (bad.length ? ` Không đọc được: ${bad.join(', ')}.` : ''), over > 0 || bad.length ? 12000 : 5000);
@@ -309,7 +354,7 @@ async function loadRoll(files: File[], add: boolean) {
 function drawRoll() {
   const n = roll.length; $('rollTitle').textContent = n ? `Cuộn film, ${n} kiểu` : 'Cuộn film'; $('rollEmpty').hidden = !!n; $('rollAdd').hidden = !n || n >= ROLL; $('rollClear').hidden = !n;
   $('shots').replaceChildren(...roll.map((s, i) => {
-    const view = el('button', { className: 'shot', title: s.file.name, onclick: () => void open(s.file, i + 1) }, el('span', {}, el('b', { textContent: String(i + 1) }), i + 1 + 'A'), s.canvas), mark = el('button', { className: 'mark', title: 'Khoanh tấm ưng ý' });
+    const view = el('button', { className: 'shot', title: s.file.name, onclick: () => void open(s.file, i + 1, s) }, el('span', {}, el('b', { textContent: String(i + 1) }), i + 1 + 'A'), s.canvas), mark = el('button', { className: 'mark', title: 'Khoanh tấm ưng ý' });
     view.setAttribute('aria-label', `Mở kiểu ${i + 1}, ${s.file.name}`); mark.setAttribute('aria-label', `Khoanh kiểu ${i + 1}`);
     mark.innerHTML = '<svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path d="m4 20 1-5L16 4l4 4L9 19z"/></svg>';
     const li = el('li', {}, view, mark); li.insertAdjacentHTML('beforeend', `<svg class="ring" viewBox="0 0 140 130" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${RING}"/></svg>`);
@@ -406,7 +451,7 @@ saveRoll.onclick = async () => {
     saveRoll.textContent = `Đang in ảnh ${done + bad.length + 1}/${list.length}…`; await new Promise((r) => setTimeout(r, 30));
     if (job !== rollJob) break;
     try {
-      const { bitmap, exif, shot, name } = await openPhoto(s.file), img = await fitDevice(bitmap), r = lab(); r.setLook(look, cubes, 33); r.setImage(img); if ('close' in img) img.close();
+      const { bitmap, exif, shot, name } = await openPhoto(s.file), img = cut(await fitDevice(bitmap), s.crop), r = lab(); r.setLook(look, cubes, 33); r.setImage(img); if ('close' in img) img.close();
       const blob = await encode(compose(r, shot, i + 1, long), 'jpeg', exif), file = `${String(i + 1).padStart(2, '0')}-${name}-${lookName()}.jpg`; if (job !== rollJob) break;
       if (together) files.push(new File([blob], file, { type: 'image/jpeg' })); else { if (!(await saveFile(blob, file))) break; await new Promise((r) => setTimeout(r, 250)); }
       done++;
@@ -428,12 +473,12 @@ saveSheet.onclick = async () => {
 };
 
 document.addEventListener('keydown', (e) => {
-  if (rollBox.open || box.open || (e.target as Element).matches('input[type=text],input[type=date]')) return;
+  if (document.querySelector('dialog[open]') || (e.target as Element).matches('input[type=text],input[type=date]')) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); } else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'o') { e.preventDefault(); $('file').click(); } else if (mod && k === 's') { e.preventDefault(); $('save').click(); }
   else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target as Element).matches('input,select,#split')) {
-    e.preventDefault(); const ids = [...frames].filter(([, b]) => !b.hidden).map(([id]) => id), i = ids.indexOf(look.film) + (e.key === 'ArrowLeft' ? -1 : 1); if (ids[i]) chooseFilm(ids[i]);
+    e.preventDefault(); const ids = [...frames].filter(([, b]) => !b.parentElement!.hidden).map(([id]) => id), i = ids.indexOf(look.film) + (e.key === 'ArrowLeft' ? -1 : 1); if (ids[i]) chooseFilm(ids[i]);
   }
 });
 

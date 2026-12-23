@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Film Look Lab</title>
-<meta name="claude:search" content="A photo editor that gives pictures the colour of analog film. Open a JPEG, PNG or NEF preview, pick one of 53 film looks from a contact sheet of your own photo, then adjust light, colour bands, grain and halation, compare with the original, and save the picture or a .cube LUT. Vietnamese interface, grey darkroom look, works on phone and desktop. Also develops a whole roll of up to 36 photos as a contact sheet, and adds a 35mm, instant-photo or white frame with a date stamp and camera data. Similar to a film simulation or LUT app.">
+<meta name="claude:search" content="A photo editor that gives pictures the colour of analog film. Open a JPEG, PNG or NEF preview, pick one of 53 film looks from a shelf of film canisters or a contact sheet of your own photo, then adjust light, colour bands, grain and halation, compare with the original, and save the picture or a .cube LUT. Vietnamese interface, grey darkroom look, works on phone and desktop. Also develops a whole roll of up to 36 photos as a contact sheet, and crops and straightens, keeps favourite films, and adds a 35mm, instant-photo or white frame with a date stamp and camera data. Similar to a film simulation or LUT app.">
 <meta name="color-scheme" content="light only">
 <style>/*CSS*/</style>
 </head>
@@ -18,7 +18,7 @@
 </header>
 <main id="stage" aria-label="Ảnh đang chỉnh">
   <canvas id="view"></canvas><canvas id="around" aria-hidden="true"></canvas>
-  <button id="toRoll">Cuộn film</button>
+  <button id="toRoll">Cuộn film</button><button id="toCrop">Cắt, xoay</button>
   <div id="split" role="slider" tabindex="0" aria-label="Vạch so sánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><i></i></div>
   <div id="viewTools"><button id="fit">Vừa khung</button><button id="actual">100%</button><button id="compare" aria-pressed="false">So sánh</button><button id="hold">Giữ xem gốc</button></div>
   <p id="note" hidden></p>
@@ -30,6 +30,7 @@
   <input id="rollFiles" type="file" accept="image/*,.nef,.nrw,.dng,.arw,.cr2,.pef,.rw2" multiple hidden>
 </section>
 <section id="films" aria-label="Chọn film">
+  <button id="canister" title="Mở kệ film"><span>Kệ film</span><canvas aria-hidden="true"></canvas></button>
   <div id="shelves" role="group" aria-label="Nhóm film"></div>
   <div id="strip"></div>
 </section>
@@ -55,6 +56,25 @@
     <p>Lưu JPEG, kèm khung và ngày tháng nếu bạn đang bật. Trình duyệt có thể hỏi quyền tải nhiều file.</p></fieldset>
   <fieldset><legend>Cả tờ</legend><button id="saveSheet">Lưu tờ contact sheet</button></fieldset>
   <button id="closeRoll">Đóng</button>
+</dialog>
+<dialog id="shelfBox" aria-label="Kệ film">
+  <div id="shelfHead"><div id="shelfGroups" role="group" aria-label="Nhóm film"></div><button id="shelfClose">Đóng</button></div>
+  <canvas id="shelfView" tabindex="0" role="application" aria-label="Các cuộn film. Phím mũi tên để đổi cuộn, Enter để lắp."></canvas>
+  <div id="shelfInfo">
+    <div aria-live="polite"><p id="shelfBrand"></p><h2 id="shelfName"></h2><p id="shelfFacts"></p></div>
+    <input id="scrub" type="range" min="0" step="1" aria-label="Lướt nhanh qua các cuộn film">
+    <div id="shelfDo"><button id="shelfStar"><svg viewBox="0 0 24 24" width="24" aria-hidden="true"><path d="m12 3 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.7l6.4-.8z"/></svg></button><button id="shelfLoad" class="main">Lắp film này</button></div>
+  </div>
+</dialog>
+<dialog id="cropBox" aria-label="Cắt và xoay ảnh">
+  <canvas id="cropView" tabindex="0" role="application" aria-label="Vùng cắt. Phím mũi tên để dời, giữ Shift để đổi cỡ."></canvas>
+  <div id="cropTools">
+    <div class="row"><label for="angle">Chỉnh nghiêng</label><button id="angleOut" title="Đặt lại"></button><input id="angle" type="range" min="-20" max="20" step="0.1" value="0"></div>
+    <div id="shapes" role="radiogroup" aria-label="Tỉ lệ"></div>
+    <div class="trio"><button id="cropTurn">Xoay 90°</button><button id="cropFlip">Lật gương</button><button id="cropSwap">Ngang / dọc</button></div>
+    <p class="hint">Cỡ ảnh sau khi cắt: <span id="cropSize"></span></p>
+    <div class="trio"><button id="cropCancel">Hủy</button><button id="cropReset">Đặt lại</button><button id="cropDone" class="main">Xong</button></div>
+  </div>
 </dialog>
 <p id="toast" role="status" aria-live="polite"></p>
 <script>/*JS*/</script>

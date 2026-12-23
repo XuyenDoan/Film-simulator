@@ -36,5 +36,7 @@ export const loadFinish = () => sanitizeFinish(get('fll.finish'));
 export const storeFinish = (f: Finish) => put('fll.finish', { ...f, day: undefined });
 export const loadSaved = (): Saved[] => list('fll.looks').map((s) => ({ name: String(s?.name ?? 'Look').slice(0, 60), look: sanitize(s?.look) }));
 export const storeSaved = (s: Saved[]) => put('fll.looks', s);
+export const loadFavs = () => new Set(list('fll.favs').filter((v): v is string => typeof v === 'string'));
+export const storeFavs = (f: Set<string>) => put('fll.favs', [...f]);
 export const loadCubes = (): Cube[] => list('fll.cubes').map(unpackCube).filter((c): c is Cube => !!c);
 export const storeCubes = (c: Cube[]) => put('fll.cubes', c.map(packCube));

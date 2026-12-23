@@ -125,5 +125,48 @@ const opts = { concurrency: 4, timeout: 240000 };
     await p.waitForFunction(() => /36 kiểu.*2 ảnh bị bỏ lại/.test(document.querySelector('#toast')!.textContent!)); assert.equal(await p.locator('.shot').count(), 36); assert.equal(await p.locator('.shot').nth(9).getAttribute('title'), 'P10.jpg'); assert.ok(!(await p.locator('#rollAdd').isVisible()));
     await p.locator('.mark').nth(1).tap(); await p.locator('.mark').nth(4).tap(); await p.locator('#save').tap(); await p.locator('#saveRoll').tap(); await p.locator('#saveRoll', { hasText: 'Chia sẻ 2 ảnh' }).tap(); await p.waitForFunction(() => (window as unknown as { shared?: string[] }).shared); assert.deepEqual(await p.evaluate(() => (window as unknown as { shared: string[] }).shared), ['02-P2-kodak-portra-400.jpg', '05-P5-kodak-portra-400.jpg']); await c.close();
   });
+  // left half red, right half blue, with a green top-left corner to tell every turn and mirror apart
+  const marked = (w: number, h: number) => png(w, h, (x, y) => (x < w / 4 && y < h / 4 ? [0, 200, 0] : x < w / 2 ? [200, 0, 0] : [0, 0, 200]));
+  const crops = async (p: Page, act: () => Promise<void>) => { await p.locator('#toCrop').click(); await p.locator('#cropBox').waitFor(); await act(); await p.locator('#cropDone').click(); await p.waitForFunction(() => !document.querySelector('dialog[open]')); };
+  job('crop: turns, mirror, shapes, dragging, straightening, reset', async () => {
+    const { p, done } = await page(), src = marked(600, 400); await open(p, 'm.png', src, /Đã mở/); await film(p, 'Không dùng film'); await p.locator('#toCrop').waitFor(); const out = async () => PNG.sync.read((await save(p, '#savePhoto')).data);
+    await crops(p, () => p.locator('#cropTurn').click()); let o = await out(); assert.deepEqual([o.width, o.height], [400, 600]); near(o, 390, 10, [0, 200, 0], 1); near(o, 10, 10, [200, 0, 0], 1); near(o, 200, 500, [0, 0, 200], 1);
+    await crops(p, () => p.locator('#cropFlip').click()); o = await out(); near(o, 10, 10, [0, 200, 0], 1); near(o, 390, 10, [200, 0, 0], 1);
+    await crops(p, () => p.locator('#cropTurn').click()); o = await out(); assert.deepEqual([o.width, o.height], [600, 400]); near(o, 590, 10, [0, 200, 0], 1); near(o, 10, 10, [0, 0, 200], 1);
+    await crops(p, () => p.locator('#cropReset').click()); o = await out(); assert.deepEqual([...o.data], [...PNG.sync.read(src).data]);
+    await crops(p, () => p.locator('#shapes [data-id="1"]').click()); o = await out(); assert.deepEqual([o.width, o.height], [400, 400]);
+    await crops(p, async () => { await p.locator('#cropReset').click(); await p.locator('#shapes [data-id="16:9"]').click(); await p.locator('#cropSwap').click(); }); o = await out(); assert.deepEqual([o.width, o.height], [225, 400]);
+    await crops(p, async () => { await p.locator('#cropReset').click(); const v = (await p.locator('#cropView').boundingBox())!, z = Math.min((v.width - 48) / 600, (v.height - 48) / 400), x = v.x + v.width / 2 - 300 * z, y = v.y + v.height / 2 - 200 * z; await p.mouse.move(x + 1, y + 1); await p.mouse.down(); await p.mouse.move(x + 1 + 300 * z, y + 1 + 100 * z, { steps: 5 }); await p.mouse.up(); });
+    o = await out(); assert.ok(Math.abs(o.width - 300) < 3 && Math.abs(o.height - 300) < 3, o.width + 'x' + o.height); near(o, 5, 5, [0, 0, 200], 1);
+    await crops(p, async () => { await p.locator('#cropReset').click(); await set(p, { angle: 10 }); }); o = await out(); assert.ok(o.width < 590 && Math.abs(o.width / o.height - 1.5) < 0.02);
+    for (const [x, y] of [[0, 0], [o.width - 1, 0], [0, o.height - 1], [o.width - 1, o.height - 1]]) { const i = (y * o.width + x) * 4; assert.ok(o.data[i] + o.data[i + 1] + o.data[i + 2] > 190, 'empty corner ' + x + ',' + y); }
+    await p.locator('#toCrop').click(); await p.locator('#cropReset').click(); await p.keyboard.press('Escape'); assert.deepEqual([(await out()).width], [o.width]);
+    await open(p, 'other.png', chart, /Đã mở other/); assert.equal((await out()).width, 512); await done();
+  });
+  job('crop belongs to its photo in a roll', async () => {
+    const { p, done } = await page(), buffer = marked(600, 400); await film(p, 'Không dùng film'); await p.locator('#file').setInputFiles(['a.png', 'b.png'].map((name) => ({ name, mimeType: 'image/png', buffer }))); await p.waitForFunction(() => /Cuộn film có 2 kiểu/.test(document.querySelector('#toast')!.textContent!));
+    await p.locator('.shot').nth(1).click(); await p.waitForFunction(() => document.querySelector('#fileName')!.textContent === 'b.png'); await crops(p, async () => { await p.locator('#cropTurn').click(); await p.locator('#shapes [data-id="1"]').click(); });
+    await p.locator('#toRoll').click(); await p.waitForFunction(() => { const c = [...document.querySelectorAll<HTMLCanvasElement>('.shot canvas')]; return c[0].width === 360 && c[0].height === 240 && c[1].width === c[1].height; });
+    const got: Record<string, Buffer> = {}; p.on('download', async (d) => { got[d.suggestedFilename()] = fs.readFileSync((await d.path())!); }); await p.locator('#save').click(); await p.locator('#saveRoll').click(); for (let i = 0; i < 900 && Object.keys(got).length < 2; i++) await p.waitForTimeout(100);
+    const dims = await p.evaluate((l) => Promise.all(l.map(async (b64) => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b64)).blob()); return [i.width, i.height]; })), ['01-a-look.jpg', '02-b-look.jpg'].map((n) => got[n].toString('base64'))); assert.deepEqual(dims, [[600, 400], [400, 400]]);
+    await p.locator('.shot').nth(0).click(); await p.waitForFunction(() => document.querySelector('#fileName')!.textContent === 'a.png'); await p.locator('#save').click(); assert.match((await p.locator('#size option').first().textContent())!, /600 × 400/); await done();
+  });
+  job('favourite films: star, shelf, reload', async () => {
+    const { p, done } = await page(), shelf = p.locator('#shelves [data-id=fav]'), star = (t: string) => p.locator('.cell', { has: p.locator(`.frame[title="${t}"]`) }).locator('.star'); assert.ok(!(await shelf.isVisible()));
+    for (const t of ['Fuji Velvia 50', 'Kodak Tri-X 400']) { await film(p, t); await star(t).click(); } await p.reload(); await shelf.click();
+    const seen = () => p.locator('.frame:visible').evaluateAll((l) => l.map((e) => (e as HTMLElement).title)); assert.deepEqual(await seen(), ['Không dùng film', 'Fuji Velvia 50', 'Kodak Tri-X 400']);
+    await p.locator('#stage').click(); await p.keyboard.press('ArrowLeft'); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Fuji Velvia 50');
+    await star('Fuji Velvia 50').click(); assert.equal((await seen()).length, 3); await shelf.click(); assert.deepEqual(await seen(), ['Không dùng film', 'Kodak Tri-X 400']); await done();
+  });
+  job('film shelf: keys, tap, swipe, star, load, leave', async () => {
+    const { p, done } = await page(), name = () => p.locator('#shelfName').textContent(), chosen = () => p.locator('.frame[aria-pressed=true]').getAttribute('title'), shut = () => p.waitForFunction(() => !document.querySelector('dialog[open]')), still = async () => { let a = ''; for (let i = 0; i < 200; i++) { const s = (await p.locator('#shelfView').screenshot()).toString('base64'); if (s === a) return; a = s; await p.waitForTimeout(150); } assert.fail('the shelf never comes to rest'); };
+    const open = async () => { await p.locator('#canister').click(); await p.locator('#shelfBox').waitFor(); await still(); };
+    await open(); assert.equal(await name(), 'Portra 400'); assert.equal(await p.locator('#shelfLoad').textContent(), 'Đang dùng'); await p.keyboard.press('ArrowRight'); assert.equal(await name(), 'Portra 800'); await p.keyboard.press('Escape'); await shut(); assert.equal(await chosen(), 'Kodak Portra 400');
+    await open(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter'); await shut(); assert.equal(await chosen(), 'Kodak Portra 800'); assert.match((await p.locator('#canister').getAttribute('aria-label'))!, /Kodak Portra 800/);
+    await open(); const v = (await p.locator('#shelfView').boundingBox())!, y = v.y + v.height / 2, x = v.x + v.width / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 420, y, { steps: 8 }); await p.mouse.up(); await still(); assert.notEqual(await name(), 'Portra 800');
+    await p.locator('#shelfGroups [data-id=slide]').click(); await still(); assert.equal(await name(), 'Astia 100F'); await p.locator('#shelfStar').click(); assert.equal(await p.locator('#shelfStar').getAttribute('aria-pressed'), 'true'); await p.locator('#shelfGroups [data-id=fav]').click(); await still(); assert.equal(await name(), 'Astia 100F'); assert.ok(!(await p.locator('#scrub').isVisible()));
+    await p.locator('#shelfGroups [data-id=bw]').click(); await p.locator('#scrub').focus(); await p.keyboard.press('End'); await still(); assert.equal(await name(), 'Tri-X 400'); await p.mouse.click(x, y); await shut(); assert.equal(await chosen(), 'Kodak Tri-X 400'); // a tap on the front film loads it
+    await p.locator('#shelves [data-id=fav]').click(); assert.ok(await p.locator('.frame[title="Fuji Astia 100F"]').isVisible()); await p.keyboard.press('Control+z'); assert.equal(await chosen(), 'Kodak Portra 800'); await done();
+  });
 
 test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });
