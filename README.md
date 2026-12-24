@@ -23,12 +23,14 @@ Mục **Hạt** có ba lựa chọn: **Theo film**, **Nhẹ**, **Không hạt**;
 
 ## Cuộn film, khung và ngày tháng
 
-- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. Bấm **Lưu ảnh** rồi chọn tấm muốn lưu: ảnh đang mở, các tấm đã khoanh, cả cuộn, hoặc bấm từng ảnh nhỏ; cũng lưu được cả tờ contact sheet. Cuộn film mất khi tải lại trang; ảnh gốc không bị đụng tới.
+- **Cuộn film:** bấm **Cuộn film** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. Bấm **Lưu ảnh** rồi chọn tấm muốn lưu: ảnh đang mở, các tấm đã khoanh, cả cuộn, hoặc bấm từng ảnh nhỏ; cũng lưu được cả tờ contact sheet. Ảnh gốc không bị đụng tới.
+- **Sáng riêng từng ảnh:** đang xem một ảnh trong cuộn, mở mục **Ánh sáng**, kéo **Sáng riêng ảnh này**. Chỉ ảnh đó đổi, có trong Hoàn tác; các thanh khác vẫn đổi cả cuộn.
+- **Mở lại cuộn đang dở:** cuộn gần nhất được chép vào bộ nhớ trình duyệt trên thiết bị (tốn chỗ bằng dung lượng ảnh). Mở lại trang thì bấm **Mở lại**. Bấm **Bỏ cuộn** để xóa bản chép. Trình duyệt, nhất là Safari, có thể tự xóa nếu lâu không mở trang; cửa sổ ẩn danh không giữ.
 - **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
 
 ## Cắt, xoay và film yêu thích
 
-- **Cắt, xoay:** kéo góc hoặc cạnh khung, chọn tỉ lệ, chỉnh nghiêng tới 20°, xoay 90°, lật gương. Mở lại lúc nào cũng sửa được từ ảnh gốc. Trong cuộn film, mỗi ảnh giữ phần cắt riêng. Phần cắt không nằm trong Hoàn tác và mất khi tải lại trang.
+- **Cắt, xoay:** kéo góc hoặc cạnh khung, chọn tỉ lệ, chỉnh nghiêng tới 20°, xoay 90°, lật gương. Mở lại lúc nào cũng sửa được từ ảnh gốc. Trong cuộn film, mỗi ảnh giữ phần cắt riêng. Phần cắt không nằm trong Hoàn tác. Ảnh mở riêng thì mất phần cắt khi tải lại trang; ảnh trong cuộn thì giữ.
 - **Film yêu thích:** bấm ngôi sao trên film đang chọn, film sẽ có ở nhóm **Yêu thích**. Danh sách được nhớ trên thiết bị.
 
 ## Dùng với Nikon Z50II

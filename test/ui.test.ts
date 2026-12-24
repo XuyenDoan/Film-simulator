@@ -189,5 +189,39 @@ const opts = { concurrency: 4, timeout: 240000 };
     await pick('film').click(); assert.ok((await v()) > full); await p.keyboard.press('Control+z'); assert.equal(await v(), 0); assert.equal(await pick('off').getAttribute('aria-checked'), 'true');
     await set(p, { grain: 11 }); assert.equal(await p.locator('#grains [aria-checked=true]').count(), 0); await film(p, 'Kodak Tri-X 400'); assert.equal(await v(), 11); await done();
   });
+  const grey = (v: number) => png(300, 200, () => [v, v, v]), says = (p: Page, r: RegExp) => p.waitForFunction((r) => new RegExp(r).test(document.querySelector('#toast')!.textContent!), r.source);
+  const load = async (p: Page, names: string[]) => { await p.locator('#file').setInputFiles(names.map((name) => ({ name, mimeType: 'image/png', buffer: grey(100) }))); await says(p, new RegExp(`Cuộn film có ${names.length} kiểu`)); };
+  const levels = (p: Page) => p.locator('.shot canvas').evaluateAll((l) => l.map((c) => (c as HTMLCanvasElement).width === 360 ? (c as HTMLCanvasElement).getContext('2d')!.getImageData(50, 50, 1, 1).data[0] : -1));
+  const becomes = async (p: Page, want: number[]) => { let c: number[] = []; for (let i = 0; i < 300; i++) { c = await levels(p); if (c.length === want.length && c.every((v, k) => Math.abs(v - want[k]) <= 1)) return; await p.waitForTimeout(100); } assert.fail(`${c} instead of ${want}`); };
+  const view = async (p: Page, n: number, name: string) => { await p.locator('.shot').nth(n).click(); await p.waitForFunction((t) => document.querySelector('#fileName')!.textContent === t && (document.querySelector('#roll') as HTMLElement).hidden, name); };
+  const up = Math.round(fullFn({ ...neutral(), exposure: 100 })([100 / 255, 100 / 255, 100 / 255])[0] * 255); // one stop up
+  job('brightness of one photo: only that photo, saved, undone', async () => {
+    const { p, done } = await page(); await film(p, 'Không dùng film'); assert.ok(!(await p.locator('#own').isVisible())); await load(p, ['a.png', 'b.png', 'c.png']); await becomes(p, [100, 100, 100]);
+    await view(p, 1, 'b.png'); assert.ok(await p.locator('#ownEv').isVisible()); await set(p, { ownEv: 100 }); await p.locator('#toRoll').click(); await becomes(p, [100, up, 100]); assert.match((await p.locator('.shot').nth(1).textContent())!, /\+1,00 EV/);
+    const got: Record<string, Buffer> = {}; p.on('download', async (d) => { got[d.suggestedFilename()] = fs.readFileSync((await d.path())!); });
+    await p.locator('#save').click(); await p.locator('#rollFormat').selectOption('png'); await p.locator('#saveRoll').click(); for (let i = 0; i < 900 && Object.keys(got).length < 3; i++) await p.waitForTimeout(100);
+    const v = ['01-a-look.png', '02-b-look.png', '03-c-look.png'].map((n) => PNG.sync.read(got[n]).data[0]); assert.ok(Math.abs(v[0] - 100) <= 1 && Math.abs(v[1] - up) <= 1 && Math.abs(v[2] - 100) <= 1, String(v)); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+    // the next photo has its own slider; the roll's exposure adds to it; undo goes back through both
+    await view(p, 2, 'c.png'); assert.equal(await p.locator('#ownEv').inputValue(), '0'); await set(p, { exposure: -100 }); await p.locator('#toRoll').click(); const down = Math.round(fullFn({ ...neutral(), exposure: -100 })([100 / 255, 100 / 255, 100 / 255])[0] * 255); await becomes(p, [down, 100, down]);
+    await p.keyboard.press('Control+z'); await becomes(p, [100, up, 100]); await p.keyboard.press('Control+z'); await becomes(p, [100, 100, 100]); await p.keyboard.press('Control+y'); await becomes(p, [100, up, 100]);
+    await open(p, 'single.png', chart, /Đã mở single/); assert.ok(!(await p.locator('#own').isVisible())); await done();
+  });
+  job('an unfinished roll comes back after the page is closed', async () => {
+    const { p, done } = await page(), settled = async (ok: string) => { for (let i = 0; i < 300; i++) { if (await p.evaluate((ok) => new Promise<boolean>((r) => { const q = indexedDB.open('film-look-lab', 1); q.onsuccess = () => { const s = q.result.transaction('roll').objectStore('roll'), m = s.get('meta'), k = s.count(); k.onsuccess = () => { q.result.close(); r(!!new Function('m', 'n', 'return ' + ok)(m.result, k.result)); }; }; }), ok)) return; await p.waitForTimeout(100); } assert.fail('never stored: ' + ok); };
+    await film(p, 'Không dùng film'); await load(p, ['a.png', 'b.png', 'c.png']); await p.locator('.mark').nth(2).click(); await view(p, 1, 'b.png'); await set(p, { ownEv: 100 }); await crops(p, async () => { await p.locator('#shapes [data-id="1"]').click(); });
+    await settled('n === 4 && m.shots.length === 3 && m.open === 1 && m.shots[1].ev === 100 && m.shots[1].crop && m.shots[2].marked'); await p.reload();
+    await p.locator('#again').waitFor(); assert.match((await p.locator('#againText').textContent())!, /^3 kiểu/); await p.locator('#againOpen').click(); await says(p, /Đã mở lại cuộn 3 kiểu/); assert.ok(!(await p.locator('#again').isVisible()));
+    assert.deepEqual(await p.locator('.shot').evaluateAll((l) => l.map((e) => (e as HTMLElement).title)), ['a.png', 'b.png', 'c.png']); assert.ok(await p.locator('#shots li').nth(2).evaluate((e) => e.classList.contains('marked')));
+    await p.waitForFunction(() => { const c = document.querySelectorAll<HTMLCanvasElement>('.shot canvas')[1]; return c.width === c.height && c.width > 0; }); await p.locator('#rollBack').click(); assert.equal(await p.locator('#ownEv').inputValue(), '100'); assert.equal(await p.locator('#fileName').textContent(), 'b.png');
+    // the photos themselves came back, at full size
+    await p.locator('#save').click(); await p.locator('#rollFormat').selectOption('png'); const d = p.waitForEvent('download'); await p.locator('#saveRoll').click(); const f = PNG.sync.read(fs.readFileSync((await (await d).path())!)); assert.deepEqual([f.width, f.height], [200, 200]); assert.ok(Math.abs(f.data[0] - up) <= 1); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+    // a new roll takes its place; opening one photo leaves it alone; dropping the roll empties the store
+    await load(p, ['x.png', 'y.png']); await settled('n === 3 && m.shots.length === 2'); await p.reload(); await p.locator('#again').waitFor(); await open(p, 'one.png', chart, /Đã mở one/); assert.ok(!(await p.locator('#again').isVisible())); await p.locator('#toRoll').click(); await p.locator('#rollAgain').click(); await says(p, /Đã mở lại cuộn 2 kiểu/);
+    await p.locator('#rollClear').click(); await settled('n === 0'); await p.reload(); await p.waitForTimeout(500); assert.ok(!(await p.locator('#again').isVisible())); await done();
+  });
+  job('a browser that cannot keep the roll still works', async () => {
+    const c = await b.newContext({ viewport: { width: 1200, height: 800 } }); c.setDefaultTimeout(SLOW); await c.addInitScript(() => { IDBFactory.prototype.open = () => { throw new Error('no storage'); }; }); const p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url);
+    await film(p, 'Không dùng film'); await p.locator('#file').setInputFiles(['a.png', 'b.png'].map((name) => ({ name, mimeType: 'image/png', buffer: grey(100) }))); await says(p, /không cho giữ cuộn này|Cuộn film có 2 kiểu/); await becomes(p, [100, 100]); await view(p, 0, 'a.png'); assert.deepEqual(errs, []); await c.close();
+  });
 
 test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });

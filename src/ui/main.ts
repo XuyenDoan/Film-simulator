@@ -10,6 +10,7 @@ import { drawCanister, type Roll } from './canister.ts';
 import { openShelf } from './shelf.ts';
 import { samplePhoto } from './sample.ts';
 import { loadCubes, loadFavs, loadFinish, loadLook, loadSaved, packCube, storeCubes, storeFavs, storeFinish, storeLook, storeSaved, unpackCube, type Cube } from './store.ts';
+import { forget, keep as keepOnDevice, kept, keptShot, type Meta } from './session.ts';
 
 interface Downloads { save(r: { filename: string; data: Blob }): Promise<unknown> }
 declare global { interface Window { claude?: { use?: (n: string) => Promise<unknown> } } }
@@ -25,7 +26,12 @@ const cubeList: Cube[] = loadCubes(), cubes = new Map<string, Lut3D>(cubeList.ma
 const known = (l: Look): Look => (l.film === 'none' || filmById(l.film) || cubes.has(l.film) ? l : { ...l, film: 'none' });
 const START: Look = { ...neutral(), film: 'kodak-portra-400', grain: filmById('kodak-portra-400')!.grain };
 let look = known(loadLook() ?? START), saved = loadSaved();
-let past: string[] = [], future: string[] = [], committed = JSON.stringify(look);
+/** A step back: a whole look, or the brightness one photo of the roll had. */
+type Step = string | { s: RollShot; ev: number };
+let past: Step[] = [], future: Step[] = [], committed = JSON.stringify(look);
+let current: RollShot | null = null; // the photo of the roll on the stage
+/** The look for one photo of the roll: the roll's look plus that photo's own brightness. */
+const lit = (l: Look, s: RollShot | null): Look => (s?.ev ? { ...l, exposure: l.exposure + s.ev } : l);
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 let finish: Finish = { ...loadFinish(), day: today() }, frameNo = 1;
 let photo: Omit<Photo, 'bitmap'> = { name: 'anh-mau', exif: null, shot: { camera: 'Nikon Z50II', taken: today(), focal: 35, aperture: 1.7, seconds: 1 / 60, iso: 800 }, fromRaw: false }, fullW = 0, fullH = 0, band = 0;
@@ -43,7 +49,7 @@ function refresh(dragging = false) {
   if (dragging) { coarse = true; clearTimeout(settle); settle = window.setTimeout(() => { coarse = false; queue(); }, 160); } else { coarse = false; clearTimeout(settle); }
   queue();
 }
-function queue() { queued ||= requestAnimationFrame(() => { queued = 0; renderer.setLook(look, cubes, coarse ? 17 : 33); paint(); printRoll(); if (!coarse) drawCurve(); }); }
+function queue() { queued ||= requestAnimationFrame(() => { queued = 0; renderer.setLook(lit(look, current), cubes, coarse ? 17 : 33); paint(); printRoll(); if (!coarse) drawCurve(); }); }
 
 const stage = $('stage'), view = $<HTMLCanvasElement>('view'), split = $('split');
 let zoom = 0, cx = 0.5, cy = 0.5, splitAt = 0.5; // zoom 0 = fit; otherwise CSS pixels per photo pixel
@@ -119,11 +125,19 @@ hold.addEventListener('keyup', () => showOriginal(false)); hold.addEventListener
 
 // ---------------------------------------------------------------- changing the look
 function commit() {
+  if (current && current.ev !== current.was) { remember({ s: current, ev: current.was }); current.was = current.ev; keepRoll(); }
   const now = JSON.stringify(look); if (now === committed) return;
-  past.push(committed); if (past.length > 100) past.shift(); future = []; committed = now; storeLook(look); syncHistory();
+  remember(committed); committed = now; storeLook(look);
 }
+function remember(s: Step) { past.push(s); if (past.length > 100) past.shift(); future = []; syncHistory(); }
 function restore(s: string) { committed = s; look = known(sanitize(JSON.parse(s))); storeLook(look); syncAll(); refresh(); syncHistory(); }
-const undo = () => { const s = past.pop(); if (s) { future.push(committed); restore(s); } }, redo = () => { const s = future.pop(); if (s) { past.push(committed); restore(s); } };
+function travel(from: Step[], to: Step[]) {
+  let s = from.pop(); while (s && typeof s !== 'string' && s.s !== current && !roll.includes(s.s)) s = from.pop(); // that photo is no longer here
+  if (!s) return syncHistory(); if (typeof s === 'string') { to.push(committed); return restore(s); }
+  const t = s.s; to.push({ s: t, ev: t.ev }); t.ev = t.was = s.ev; keepRoll(); syncAll(); refresh(); syncHistory(); syncEv(t);
+  if (t !== current || !$('roll').hidden) toast(`Độ sáng riêng của kiểu ${roll.indexOf(t) + 1}: ${evText(t.ev)}`);
+}
+const undo = () => travel(past, future), redo = () => travel(future, past);
 function syncHistory() { $<HTMLButtonElement>('undo').disabled = !past.length; $<HTMLButtonElement>('redo').disabled = !future.length; }
 $('undo').onclick = undo; $('redo').onclick = redo;
 function setLook(l: Look) { look = known(l); commit(); syncAll(); refresh(); }
@@ -149,7 +163,7 @@ function slider(id: string, label: string, [min, max]: readonly [number, number]
   return el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: label }), out, input);
 }
 const plain = (k: Slider, label: string, show?: (v: number) => string, base: () => number = () => (k === 'strength' ? 100 : neutral()[k]), track?: string) => slider(k, label, RANGES[k], () => look[k], (v) => { look = { ...look, [k]: v }; }, base, show, track);
-const percent = (v: number) => v + '%';
+const percent = (v: number) => v + '%', evText = (v: number) => (v > 0 ? '+' : '') + (v / 100).toFixed(2).replace('.', ',') + ' EV';
 function section(tab: string, title: string, ...kids: Node[]) { const s = el('section', {}, el('h2', { textContent: title }), ...kids); s.dataset.of = tab; $('panel').append(s); return s; }
 
 const curve = el('canvas', { id: 'curve' }); curve.setAttribute('role', 'img'); curve.setAttribute('aria-label', 'Đường cong tông: xám vào, ba kênh đỏ, lục, lam ra');
@@ -163,7 +177,9 @@ for (const [id, t] of [['film', 'Theo film'], ['soft', 'Nhẹ'], ['off', 'Không
 syncs.push(() => { for (const b of grains.children as Iterable<HTMLElement>) b.setAttribute('aria-checked', String(b.dataset.id === look.grainMode)); });
 const grainRow = slider('grain', 'Độ hạt', RANGES.grain, () => look.grain, (v) => { look = { ...look, grain: v, grainMode: grainModeOf(look.film, v) }; for (const b of grains.children as Iterable<HTMLElement>) b.setAttribute('aria-checked', String(b.dataset.id === look.grainMode)); }, () => filmById(look.film)?.grain ?? 0, percent);
 section('texture', 'Hạt film và quầng sáng', grains, grainRow, plain('grainSize', 'Cỡ hạt', percent), plain('halation', 'Halation (quầng đỏ quanh đèn)', percent, () => filmById(look.film)?.halation ?? 0), plain('halationSize', 'Độ rộng quầng', percent), el('p', { className: 'hint', textContent: 'Lựa chọn hạt được giữ khi bạn đổi film. Bấm 100% để thấy đúng hạt film. Khi thu nhỏ ảnh, hạt mịn sẽ hòa vào nhau.' }));
-section('light', 'Ánh sáng', plain('exposure', 'Phơi sáng', (v) => (v > 0 ? '+' : '') + (v / 100).toFixed(2).replace('.', ',') + ' EV'), plain('contrast', 'Tương phản'), plain('highlights', 'Vùng sáng'), plain('shadows', 'Vùng tối'), plain('fade', 'Đen phai'), plain('white', 'Trắng dịu'));
+const own = el('div', { id: 'own' }, slider('ownEv', 'Sáng riêng ảnh này', RANGES.exposure, () => current?.ev ?? 0, (v) => { if (current) { current.ev = v; syncEv(current); } }, () => 0, evText), el('p', { className: 'hint', textContent: 'Các thanh dưới đây đổi cả cuộn.' }));
+syncs.push(() => { own.hidden = !current; });
+section('light', 'Ánh sáng', own, plain('exposure', 'Phơi sáng', evText), plain('contrast', 'Tương phản'), plain('highlights', 'Vùng sáng'), plain('shadows', 'Vùng tối'), plain('fade', 'Đen phai'), plain('white', 'Trắng dịu'));
 const bands = el('div', { id: 'bands' }); bands.setAttribute('role', 'radiogroup'); bands.setAttribute('aria-label', 'Dải màu cần chỉnh');
 BANDS.forEach((b, i) => { const n = el('button', { title: b.name, onclick: () => { band = i; syncAll(); } }); n.style.setProperty('--c', b.css); n.setAttribute('role', 'radio'); n.setAttribute('aria-label', b.name); bands.append(n); });
 const bandHint = el('p', { className: 'hint' });
@@ -204,7 +220,7 @@ function showTab(id: string) { document.body.dataset.tab = id; [...$('tabs').chi
 
 function drawCurve() {
   const w = curve.clientWidth, h = curve.clientHeight, k = dpr(); if (!w) return;
-  curve.width = w * k; curve.height = h * k; const x = curve.getContext('2d')!, fn = fullFn(look, cubes), n = 96; x.scale(k, k);
+  curve.width = w * k; curve.height = h * k; const x = curve.getContext('2d')!, fn = fullFn(lit(look, current), cubes), n = 96; x.scale(k, k);
   x.strokeStyle = '#c4c4c4'; x.beginPath(); x.moveTo(0, h); x.lineTo(w, 0); x.stroke();
   const pts = Array.from({ length: n + 1 }, (_, i) => fn([i / n, i / n, i / n])); x.lineWidth = 2; x.globalCompositeOperation = 'multiply';
   ['#e0483c', '#3f9d4b', '#3b6fd4'].forEach((c, q) => { x.strokeStyle = c; x.beginPath(); pts.forEach((p, i) => x.lineTo((i / n) * w, 1 + (1 - p[q]) * (h - 2))); x.stroke(); });
@@ -250,7 +266,7 @@ function drawLoaded() {
 syncs.push(drawLoaded); new ResizeObserver(drawLoaded).observe(canister); void document.fonts.ready.then(() => { loaded = ''; drawLoaded(); });
 canister.onclick = () => openShelf({
   rolls: () => [...frames.keys()].map(rollOf), chosen: () => look.film, thumb: (id) => frames.get(id)?.querySelector('canvas') ?? null, isFav: (id) => favs.has(id), toggleFav, load: chooseFilm,
-  print: (id) => { const k = Math.max(864 / renderer.width, 576 / renderer.height); renderer.setLook(withFilm(id), cubes, 17); const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k))); renderer.setLook(look, cubes, 33); return c; },
+  print: (id) => { const k = Math.max(864 / renderer.width, 576 / renderer.height); renderer.setLook(lit(withFilm(id), current), cubes, 17); const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k))); renderer.setLook(lit(look, current), cubes, 33); return c; },
 });
 
 let sheet = 0;
@@ -264,7 +280,7 @@ function printSheet() {
       const id = todo.shift()!, c = frames.get(id)?.querySelector('canvas'), f = filmById(id); if (!c) continue;
       renderer.setLook({ ...neutral(), film: id, halation: f?.halation ?? 0 }, cubes, 17); renderer.render(w, h, c);
     }
-    renderer.setLook(look, cubes, coarse ? 17 : 33); paint();
+    renderer.setLook(lit(look, current), cubes, coarse ? 17 : 33); paint();
     if (todo.length) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -279,7 +295,7 @@ async function fitDevice(img: Picture, long = maxSide, keep = false): Promise<Pi
 }
 const cut = (img: Picture, c: Crop | null): Picture => { if (!c) return img; const out = cutPhoto(img, c); if ('close' in img) img.close(); return out; };
 /** The open photo is kept only as cropped; `source` reads the whole one again when the crop is edited. */
-let source: () => Promise<Picture> = async () => samplePhoto(), crop: Crop | null = null, current: RollShot | null = null;
+let source: () => Promise<Picture> = async () => samplePhoto(), crop: Crop | null = null;
 /** Returns the size the whole photo was shrunk to, if this device could not hold it. */
 async function show(img: Picture) {
   fullW = img.width; fullH = img.height; img = await fitDevice(img); const size = img.width < fullW ? `${img.width} × ${img.height}` : ''; img = cut(img, crop);
@@ -291,11 +307,11 @@ $('toCrop').onclick = async () => {
   const from = source;
   try {
     const img = await fitDevice(await from()), w = img.width, h = img.height, small = await fitDevice(img, 1600); if (source !== from) return;
-    const r = lab(); r.setLook(look, cubes, 33); r.setImage(small); const preview = r.render(small.width, small.height); if ('close' in small) small.close();
+    const r = lab(); r.setLook(lit(look, current), cubes, 33); r.setImage(small); const preview = r.render(small.width, small.height); if ('close' in small) small.close();
     editCrop(preview, w, h, crop, async (c) => {
       try {
         const whole = await from(); if (source !== from) return; const next = isWhole(c) ? null : c;
-        if (current) { const s = current, k = await fitDevice(whole, Math.min(maxSide, Math.ceil(960 / Math.max(0.05, c.w, c.h))), true), p = cut(k, next), q = await fitDevice(p, 640, true); for (const x of [k, p, s.small]) if ('close' in x) x.close(); s.small = q; s.crop = next; if (source !== from) return; }
+        if (current) { const s = current, k = await fitDevice(whole, Math.min(maxSide, Math.ceil(960 / Math.max(0.05, c.w, c.h))), true), p = cut(k, next), q = await fitDevice(p, 640, true); for (const x of [k, p, s.small]) if ('close' in x) x.close(); s.small = q; s.crop = next; keepShot(s); if (source !== from) return; }
         crop = next; await show(whole); toast(crop ? `Đã cắt còn ${cropSize(crop, ...turnedSize(crop, w, h)).join(' × ')}. Bấm Cắt, xoay để sửa lại.` : 'Ảnh đang giữ nguyên cỡ gốc.');
       } catch (e) { toast(message(e), 9000); }
     });
@@ -307,7 +323,7 @@ async function open(file: File, number = 1, from: RollShot | null = null) {
   const turn = ++opening; toast('Đang mở ảnh…', 60000);
   try {
     const { bitmap, ...rest } = await openPhoto(file); if (turn !== opening) return bitmap.close();
-    closeCrop(); source = async () => (await openPhoto(file)).bitmap; crop = from?.crop ?? null; current = from; photo = rest; frameNo = number; const smaller = await show(bitmap); syncAll(); showRoll(false); $('fileName').textContent = file.name; $('note').hidden = true;
+    closeCrop(); source = async () => (await openPhoto(file)).bitmap; crop = from?.crop ?? null; current = from; photo = rest; frameNo = number; const smaller = await show(bitmap); syncAll(); showRoll(false); $('again').hidden = true; if (from) keepRoll(); $('fileName').textContent = file.name; $('note').hidden = true;
     toast(rest.fromRaw ? `Đã mở ảnh JPEG ${fullW} × ${fullH} có sẵn trong file RAW. Ảnh này đã mang màu Picture Control của máy.` : smaller ? `Ảnh ${fullW} × ${fullH} vượt giới hạn của thiết bị nên được thu còn ${smaller}.` : `Đã mở ${file.name}.`, rest.fromRaw || smaller ? 9000 : 2000);
   } catch (e) { if (turn === opening) toast(message(e), 9000); }
 }
@@ -335,7 +351,7 @@ document.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.r
 document.addEventListener('paste', (e) => { dropFiles(e.clipboardData?.files); });
 
 // ---------------------------------------------------------------- the roll
-interface RollShot { file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; canvas: HTMLCanvasElement }
+interface RollShot { /** its key on this device */ id: string; /** brightness of this photo only, in 1/100 EV; was: before the slider moved */ ev: number; was: number; label: HTMLElement; file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; canvas: HTMLCanvasElement }
 const ROLL = 36; const rollBox = $<HTMLDialogElement>('rollBox'), picks = new Map<RollShot, HTMLButtonElement>(); let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
 const lab = () => (darkroom ??= new Renderer(document.createElement('canvas'))); // its own renderer, so the photo on the stage stays put
 /** Going through the roll one photo at a time. `heading`: the photo being opened, so quick presses count on from it. */
@@ -350,6 +366,39 @@ function syncSteps() {
 }
 $('prev').onclick = () => void stepRoll(-1); $('next').onclick = () => void stepRoll(1);
 function showRoll(on: boolean) { $('roll').hidden = !on; syncSteps(); if (on) { drawRoll(); printRoll(); } }
+let shotNo = 0;
+const newShot = (o: Pick<RollShot, 'file' | 'small' | 'shot'> & Partial<RollShot>): RollShot => ({ id: `${Date.now().toString(36)}-${shotNo++}`, ev: 0, was: 0, label: el('i'), marked: false, crop: null, canvas: el('canvas'), ...o });
+const syncEv = (s: RollShot) => { s.label.textContent = s.ev ? evText(s.ev) : ''; };
+
+// The roll is also written to this device, one photo after another behind the scenes, so closing the page does not lose it.
+const stored = new Set<string>(); let writing: Promise<unknown> = Promise.resolve(), keeping = true;
+const rollMeta = (): Meta => { const shots = roll.filter((s) => stored.has(s.id)); return { at: Date.now(), open: Math.max(0, shots.indexOf(current!)), shots: shots.map(({ id, marked, crop, was }) => ({ id, marked, crop, ev: was })) }; };
+const write = (job: () => Promise<unknown>) => { writing = writing.then(async () => { if (keeping) await job(); }).catch(() => {
+  keeping = false; stored.clear(); void forget().catch(() => {}); if (roll.length) toast('Máy không đủ chỗ hoặc trình duyệt không cho giữ cuộn này. Hãy lưu ảnh trước khi đóng trang.', 9000);
+}); };
+function keepRoll() { if (roll.length) write(async () => { if (roll.length && stored.size) await keepOnDevice(rollMeta()); }); }
+function keepShot(s: RollShot) {
+  write(async () => {
+    if (!roll.includes(s)) return; const c = el('canvas', { width: s.small.width, height: s.small.height }); c.getContext('2d')!.drawImage(s.small, 0, 0);
+    const small = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.95)); c.width = c.height = 0; if (!small) throw new Error('small'); if (!roll.includes(s)) return;
+    stored.add(s.id); await keepOnDevice(rollMeta(), s.id, { file: s.file, small, shot: s.shot });
+  });
+}
+function forgetRoll() { $('again').hidden = $('rollAgain').hidden = true; stored.clear(); keeping = true; writing = writing.then(forget).catch(() => {}); }
+/** Put back the roll left on this device. */
+async function reopenRoll(m: Meta) {
+  const turn = ++rollTurn; $('again').hidden = $('rollAgain').hidden = true; toast('Đang mở lại cuộn film…', 60000); const back: RollShot[] = [];
+  for (const { id, marked, crop, ev } of m.shots) try { const k = await keptShot(id); if (k) back.push(newShot({ id, marked, crop, ev, was: ev, file: k.file, shot: k.shot, small: await createImageBitmap(k.small) })); } catch { /* counted below */ }
+  if (turn !== rollTurn) return; if (!back.length) { forgetRoll(); return toast('Trình duyệt đã xóa cuộn này. Ảnh gốc trên máy vẫn còn nguyên.', 9000); }
+  roll = back; stored.clear(); for (const s of back) { stored.add(s.id); syncEv(s); }
+  const at = Math.max(0, back.findIndex((s) => s.id === m.shots[m.open]?.id)); await open(back[at].file, at + 1, back[at]); if (turn !== rollTurn) return; showRoll(true);
+  const lost = m.shots.length - back.length; toast(`Đã mở lại cuộn ${back.length} kiểu.` + (lost ? ` ${lost} ảnh không đọc lại được.` : ''), lost ? 9000 : 4500);
+}
+void kept().then((m) => {
+  if (!m || roll.length || rollTurn) return; const again = $('rollAgain'); again.hidden = false; $('again').hidden = opening > 0;
+  $('againText').textContent = `${m.shots.length} kiểu, ${new Date(m.at).toLocaleString('vi', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+  $('againOpen').onclick = again.onclick = () => void reopenRoll(m); $('againDrop').onclick = () => { forgetRoll(); toast('Đã bỏ cuộn cũ. Ảnh gốc trên máy vẫn còn nguyên.'); };
+}).catch(() => {});
 /** Read the photos one by one and keep only a small copy of each. */
 async function loadRoll(files: File[], add: boolean) {
   const turn = ++rollTurn, room = ROLL - (add ? roll.length : 0), images = files.filter((f) => !/\.(cube|json|txt)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
@@ -357,12 +406,14 @@ async function loadRoll(files: File[], add: boolean) {
   const fresh: RollShot[] = [], bad: string[] = [], take = images.slice(0, room);
   for (const [i, file] of take.entries()) {
     toast(`Đang tráng cuộn film… ${i + 1}/${take.length}`, 60000);
-    try { const { bitmap, shot } = await openPhoto(file), small = await fitDevice(bitmap, 640); if (turn !== rollTurn) return; fresh.push({ file, small, shot, marked: false, crop: null, canvas: el('canvas') }); } catch { bad.push(file.name); }
+    try { const { bitmap, shot } = await openPhoto(file), small = await fitDevice(bitmap, 640); if (turn !== rollTurn) return; fresh.push(newShot({ file, small, shot })); } catch { bad.push(file.name); }
     if (turn !== rollTurn) return;
   }
   if (!fresh.length) return toast('Không đọc được ảnh nào. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.', 9000);
+  if (!roll.length || !add) { keeping = true; stored.clear(); } $('again').hidden = $('rollAgain').hidden = true;
   roll = add ? [...roll, ...fresh] : fresh;
   if (roll.every((s) => s.shot?.taken)) roll.sort((a, b) => a.shot!.taken.localeCompare(b.shot!.taken)); // the order they were taken
+  for (const s of fresh) keepShot(s);
   if (!add) { await open(roll[0].file, 1, roll[0]); if (turn !== rollTurn) return; }
   showRoll(true);
   const over = images.length - take.length;
@@ -371,20 +422,20 @@ async function loadRoll(files: File[], add: boolean) {
 function drawRoll() {
   const n = roll.length; $('rollTitle').textContent = n ? `Cuộn film, ${n} kiểu` : 'Cuộn film'; $('rollEmpty').hidden = !!n; $('rollAdd').hidden = !n || n >= ROLL; $('rollClear').hidden = !n;
   $('shots').replaceChildren(...roll.map((s, i) => {
-    const view = el('button', { className: 'shot', title: s.file.name, onclick: () => void open(s.file, i + 1, s) }, el('span', {}, el('b', { textContent: String(i + 1) }), i + 1 + 'A'), s.canvas), mark = el('button', { className: 'mark', title: 'Khoanh tấm ưng ý' });
+    const view = el('button', { className: 'shot', title: s.file.name, onclick: () => void open(s.file, i + 1, s) }, el('span', {}, el('b', { textContent: String(i + 1) }), s.label, i + 1 + 'A'), s.canvas), mark = el('button', { className: 'mark', title: 'Khoanh tấm ưng ý' });
     view.setAttribute('aria-label', `Mở kiểu ${i + 1}, ${s.file.name}`); mark.setAttribute('aria-label', `Khoanh kiểu ${i + 1}`);
     mark.innerHTML = '<svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path d="m4 20 1-5L16 4l4 4L9 19z"/></svg>';
     const li = el('li', {}, view, mark); li.insertAdjacentHTML('beforeend', `<svg class="ring" viewBox="0 0 140 130" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${RING}"/></svg>`);
-    const sync = () => { li.classList.toggle('marked', s.marked); mark.setAttribute('aria-pressed', String(s.marked)); }; mark.onclick = () => { s.marked = !s.marked; sync(); }; sync(); return li;
+    const sync = () => { li.classList.toggle('marked', s.marked); mark.setAttribute('aria-pressed', String(s.marked)); }; mark.onclick = () => { s.marked = !s.marked; sync(); keepRoll(); }; sync(); return li;
   }));
 }
-const printShot = (s: RollShot, long: number, out?: HTMLCanvasElement) => { const r = lab(), k = long / Math.max(s.small.width, s.small.height); r.setImage(s.small); return r.render(Math.max(1, Math.round(s.small.width * k)), Math.max(1, Math.round(s.small.height * k)), out); };
+const printShot = (s: RollShot, long: number, out?: HTMLCanvasElement, fine = 17) => { const r = lab(), k = long / Math.max(s.small.width, s.small.height); r.setLook(lit(look, s), cubes, fine); r.setImage(s.small); return r.render(Math.max(1, Math.round(s.small.width * k)), Math.max(1, Math.round(s.small.height * k)), out); };
 /** Reprint the contact sheet on screen and the small prints in the save box, a few at a time. */
 function printRoll() {
   const todo: [RollShot, number, HTMLCanvasElement][] = [...(rollBox.open ? [...picks].map(([s, b]): [RollShot, number, HTMLCanvasElement] => [s, 240, b.querySelector('canvas')!]) : []), ...($('roll').hidden ? [] : roll.map((s): [RollShot, number, HTMLCanvasElement] => [s, 360, s.canvas]))];
   if (!todo.length) return; const run = ++rollRun;
   const step = () => {
-    if (run !== rollRun) return; const end = performance.now() + 14; lab().setLook(look, cubes, 17);
+    if (run !== rollRun) return; const end = performance.now() + 14;
     while (todo.length && performance.now() < end) printShot(...todo.shift()!);
     if (todo.length) requestAnimationFrame(step);
   };
@@ -392,7 +443,7 @@ function printRoll() {
 }
 $('toRoll').onclick = () => showRoll(true); $('rollBack').onclick = () => showRoll(false);
 $('rollPick').onclick = $('rollAdd').onclick = () => $('rollFiles').click(); pick($<HTMLInputElement>('rollFiles'), (f) => void loadRoll(f, roll.length > 0));
-$('rollClear').onclick = () => { const old = roll; roll = []; rollRun++; showRoll(false); toast(`Đã bỏ cuộn ${old.length} kiểu. Ảnh gốc trên máy vẫn còn nguyên.`); };
+$('rollClear').onclick = () => { const old = roll; roll = []; rollRun++; forgetRoll(); showRoll(false); toast(`Đã bỏ cuộn ${old.length} kiểu. Ảnh gốc trên máy vẫn còn nguyên.`); };
 
 // ---------------------------------------------------------------- saving
 async function saveFile(data: Blob, filename: string) {
@@ -442,7 +493,7 @@ async function working(id: string, job: () => Promise<string | false>) {
   try { const n = await job(); if (n) { box.close(); toast(`Đã lưu ${n}.`); } } catch (e) { box.close(); toast(message(e), 9000); } finally { b.disabled = false; b.textContent = t; }
 }
 $('savePhoto').onclick = () => working('savePhoto', async () => {
-  const type = $<HTMLSelectElement>('format').value; renderer.setLook(look, cubes, 33);
+  const type = $<HTMLSelectElement>('format').value; renderer.setLook(lit(look, current), cubes, 33);
   return saveFile(await encode(compose(renderer, photo.shot, frameNo, +size.value), type, photo.exif), `${photo.name}-${lookName()}.${type === 'jpeg' ? 'jpg' : 'png'}`);
 });
 $('saveCube').onclick = () => working('saveCube', () => saveFile(new Blob([writeCube(bakeFull(look, 33, cubes), lookName())], { type: 'text/plain' }), lookName() + '.cube'));
@@ -477,7 +528,7 @@ saveRoll.onclick = async () => {
     saveRoll.textContent = `Đang in ảnh ${done + bad.length + 1}/${list.length}…`; await new Promise((r) => setTimeout(r, 30));
     if (job !== rollJob) break;
     try {
-      const { bitmap, exif, shot, name } = await openPhoto(s.file), img = cut(await fitDevice(bitmap), s.crop), r = lab(); r.setLook(look, cubes, 33); r.setImage(img); if ('close' in img) img.close();
+      const { bitmap, exif, shot, name } = await openPhoto(s.file), img = cut(await fitDevice(bitmap), s.crop), r = lab(); r.setLook(lit(look, s), cubes, 33); r.setImage(img); if ('close' in img) img.close();
       const blob = await encode(compose(r, shot, i + 1, long), type, exif), file = `${String(i + 1).padStart(2, '0')}-${name}-${lookName()}.${type === 'jpeg' ? 'jpg' : 'png'}`; if (job !== rollJob) break;
       if (together) files.push(new File([blob], file, { type: blob.type })); else { if (!(await saveFile(blob, file))) { declined = true; break; } await new Promise((r) => setTimeout(r, 250)); }
       done++;
@@ -493,8 +544,8 @@ saveRoll.onclick = async () => {
 saveSheet.onclick = async () => {
   const t = saveSheet.textContent; saveSheet.disabled = true; saveSheet.textContent = 'Đang tạo file…'; await new Promise((r) => setTimeout(r, 30)); rollRun++;
   try {
-    lab().setLook(look, cubes, 33); const days = roll.map((s) => s.shot?.taken.slice(0, 10)).filter(Boolean).sort() as string[], vn = (d: string) => d.split('-').reverse().join('.'), a = days[0], z = days.at(-1);
-    const when = a && z ? (a === z ? vn(a) : `${vn(a)} – ${vn(z)}`) : '', c = contactSheet(roll.map((s) => ({ canvas: printShot(s, 504), marked: s.marked })), filmName(), [`${roll.length} kiểu`, when].filter(Boolean).join(' · '));
+    const days = roll.map((s) => s.shot?.taken.slice(0, 10)).filter(Boolean).sort() as string[], vn = (d: string) => d.split('-').reverse().join('.'), a = days[0], z = days.at(-1);
+    const when = a && z ? (a === z ? vn(a) : `${vn(a)} – ${vn(z)}`) : '', c = contactSheet(roll.map((s) => ({ canvas: printShot(s, 504, undefined, 33), marked: s.marked })), filmName(), [`${roll.length} kiểu`, when].filter(Boolean).join(' · '));
     const n = await saveFile(await encode(c, 'jpeg', null), `contact-sheet-${lookName()}.jpg`); if (n) { rollBox.close(); toast(`Đã lưu ${n}.`); }
   } catch (e) { toast(message(e), 9000); } finally { saveSheet.disabled = false; saveSheet.textContent = t; printRoll(); }
 };

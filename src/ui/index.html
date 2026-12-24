@@ -23,10 +23,11 @@
   <div id="split" role="slider" tabindex="0" aria-label="Vạch so sánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><i></i></div>
   <div id="viewTools"><button id="fit">Vừa khung</button><button id="actual">100%</button><button id="compare" aria-pressed="false">So sánh</button><button id="hold">Giữ xem gốc</button></div>
   <p id="note" hidden></p>
+  <div id="again" role="group" aria-labelledby="againTitle" hidden><h2 id="againTitle">Cuộn film đang dở</h2><p id="againText"></p><button id="againDrop">Bỏ cuộn này</button><button id="againOpen" class="main">Mở lại</button></div>
 </main>
 <section id="roll" aria-label="Cuộn film" hidden>
   <div id="rollBar"><h2 id="rollTitle">Cuộn film</h2><button id="rollBack">Về ảnh</button><button id="rollAdd">Thêm ảnh</button><button id="rollClear">Bỏ cuộn</button></div>
-  <div id="rollEmpty"><p>Chọn tối đa 36 ảnh của một buổi chụp. Cả cuộn sẽ ra cùng một màu film, xếp thành tờ contact sheet.</p><button id="rollPick" class="main">Lắp cuộn film</button></div>
+  <div id="rollEmpty"><p>Chọn tối đa 36 ảnh của một buổi chụp. Cả cuộn sẽ ra cùng một màu film, xếp thành tờ contact sheet. Cuộn được giữ trên máy này tới khi bạn bấm Bỏ cuộn hoặc lắp cuộn khác.</p><button id="rollPick" class="main">Lắp cuộn film</button><button id="rollAgain" hidden>Mở lại cuộn đang dở</button></div>
   <ol id="shots"></ol>
   <input id="rollFiles" type="file" accept="image/*,.nef,.nrw,.dng,.arw,.cr2,.pef,.rw2" multiple hidden>
 </section>
