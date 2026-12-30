@@ -28,7 +28,7 @@ export function slider(s: SliderSpec) {
   const nudge = (d: number, text: string) => { const b = el('button', { className: 'nudge', textContent: text, onclick: () => { move(s.get() + d * (s.step ?? 1)); hooks.soon(); } }); b.setAttribute('aria-label', (d < 0 ? 'Giảm ' : 'Tăng ') + s.label); return b; };
   out.onclick = () => {
     const box = el('input', { type: 'text', className: 'typed', value: out.textContent!.replace(/[^\d,.\-−+]/g, '').replace('−', '-') }); box.setAttribute('aria-label', s.label); let over = false;
-    const end = (use: boolean) => { if (over) return; over = true; const v = Number(box.value.trim().replace(',', '.')); box.replaceWith(out); if (use && box.value.trim() && Number.isFinite(v)) { move(s.read ? s.read(v) : v); hooks.done(); } sync(); };
+    const end = (use: boolean) => { if (over) return; over = true; const v = Number(box.value.trim().replace(/\s*%$/, '').replace('−', '-').replace(',', '.')); box.replaceWith(out); if (use && box.value.trim() && Number.isFinite(v)) { move(s.read ? s.read(v) : v); hooks.done(); } sync(); };
     box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); /* or it presses the button that takes the box's place */ end(true); out.focus(); } else if (e.key === 'Escape') { e.preventDefault(); end(false); out.focus(); } }; box.onblur = () => end(true); out.replaceWith(box); box.focus(); box.select();
   };
   const track = el('div', { className: 'track' }, input); let grab: { id: number; x: number; y: number; from: number; on: boolean } | null = null;

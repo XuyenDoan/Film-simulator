@@ -11,7 +11,7 @@ Hai người kiểm thử độc lập, đều là **AI**, cho **ĐẠT** ở l�
 | Phần | Kết quả |
 |---|---|
 | Engine | 33/33 |
-| Trình duyệt (Edge) | 67/67 |
+| Trình duyệt (Edge) | 72/72 |
 | Bố cục, 8 cỡ màn hình | Đạt |
 | Máy chủ | Đạt |
 

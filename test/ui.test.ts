@@ -245,6 +245,46 @@ const opts = { concurrency: 4, timeout: 600000 };
     const { p, done } = await page(); await open(p, 'grey.png', png(300, 200, () => [128, 128, 128]), /Đã mở/); await film(p, 'Kodak Tri-X 400'); const out = async () => (await save(p, '#savePhoto')).data.toString('base64'), a = await out(); assert.equal(await out(), a);
     await press(p, 'newGrain'); assert.notEqual(await out(), a); await set(p, { grainSize: 90 }); await press(p, 'resetGrain'); assert.equal(await out(), a); await done();
   });
+  job('a phone that draws black with the fine table: the photo stays on the stage and in the saved file', async () => {
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true }); c.setDefaultTimeout(SLOW);
+    await c.addInitScript(() => { const G = WebGL2RenderingContext.prototype; for (const [name, at, px] of [['texImage3D', 3, 9], ['texSubImage3D', 5, 10]] as const) { const was = G[name] as (...a: unknown[]) => void; (G as unknown as Record<string, unknown>)[name] = function (this: unknown, ...a: unknown[]) { if (a[at] === 33 && a[px]) { a[px] = new Float32Array((a[px] as Float32Array).length); (window as unknown as { broken: number }).broken = 1; } was.apply(this, a); }; } });
+    const p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); await open(p, 'grey.png', png(300, 200, () => [150, 150, 150]), /Đã mở/);
+    const mid = (f: Buffer) => { const o = PNG.sync.read(f), i = ((o.height >> 1) * o.width + (o.width >> 1)) * 4; return o.data[i + 1]; };
+    for (const name of ['Nhật trong trẻo', 'Chân dung Hàn', 'Fuji Velvia 50']) { await film(p, name); await p.waitForTimeout(1500); const g = mid(await p.locator('#view').screenshot()); assert.ok(g > 60, `${name}: ${g}`); }
+    assert.ok(mid((await save(p, '#savePhoto')).data) > 60); assert.equal(await p.evaluate(() => (window as unknown as { broken?: number }).broken), 1); assert.deepEqual(errs, []); await c.close();
+  });
+  job('graphics that only sometimes break the fine table: crop, stage and every file of a roll keep the photo', async () => {
+    for (const phone of [true, false]) {
+      const c = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1200, height: 800 }, isMobile: phone, hasTouch: phone, acceptDownloads: true }); c.setDefaultTimeout(SLOW);
+      await c.addInitScript(() => { const G = WebGL2RenderingContext.prototype as unknown as Record<string, unknown>, was = G.texSubImage3D as (...a: unknown[]) => void, w = window as unknown as { fines: number }; w.fines = 0; G.texSubImage3D = function (this: unknown, ...a: unknown[]) { if (a[5] === 33 && ++w.fines > 1) a[10] = new Float32Array((a[10] as Float32Array).length); was.apply(this, a); }; });
+      const p = await c.newPage(), errs: string[] = []; p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url); await open(p, 'grey.png', grey(150), /Đã mở/);
+      const mid = (f: Buffer) => { const o = PNG.sync.read(f), i = ((o.height >> 1) * o.width + (o.width >> 1)) * 4; return o.data[i + 1]; };
+      for (const name of ['Nhật trong trẻo', 'Chân dung Hàn', 'Fuji Velvia 50']) { await film(p, name); await p.waitForTimeout(900); const g = mid(await p.locator('#view').screenshot()); assert.ok(g > 60, `${phone} ${name}: ${g}`); if (phone) assert.equal(await p.evaluate(() => (window as unknown as { fines: number }).fines), 0); }
+      assert.ok(mid((await save(p, '#savePhoto')).data) > 60); await load(p, ['c.png', 'd.png']);
+      const got: Buffer[] = []; p.on('download', async (d) => { got.push(fs.readFileSync((await d.path())!)); }); await p.locator('#save').click(); await p.locator('#rollFormat').selectOption('png'); await p.locator('#saveRoll').click(); for (let i = 0; i < 900 && got.length < 2; i++) await p.waitForTimeout(200);
+      assert.ok(got.length >= 2); for (const f of got) assert.ok(mid(f) > 60); assert.deepEqual(errs, []); await c.close();
+    }
+  });
+  job('retest: the white picker takes back only itself, ends when something else is pressed; one press saves one look; 50% can be typed', async () => {
+    const { p, done } = await page(); await open(p, 'a.png', grey(120), /Đã mở a/); await press(p, 'pickWhite'); assert.ok(await p.locator('#pickBar').isVisible()); await set(p, { contrast: 30 }); await p.locator('#pickCancel').click(); assert.equal(await p.locator('#contrast').inputValue(), '30');
+    await press(p, 'pickWhite'); await film(p, 'Nhật trong trẻo'); assert.ok(await p.locator('#pickBar').isHidden()); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Nhật trong trẻo');
+    await p.evaluate(() => { const k = document.getElementById('keepLook')!; k.click(); k.click(); }); assert.equal(await p.evaluate(() => [...document.querySelectorAll('.frame')].filter((f) => /^Nhật trong trẻo \d/.test((f as HTMLElement).title)).length), 1);
+    await p.locator('.row:has(#strength) .value').click(); await p.keyboard.type('50%'); await p.keyboard.press('Enter'); assert.equal(await p.locator('#strength').inputValue(), '50');
+    await p.locator('#hold').click(); assert.equal(await p.locator('#hold').getAttribute('aria-pressed'), 'true'); await p.locator('#compare').click(); assert.equal(await p.locator('#hold').getAttribute('aria-pressed'), 'false'); await done();
+  });
+  job('retest: a roll dropped or replaced in one tap comes back with its light and marks', async () => {
+    const { p, done } = await page(); await load(p, ['c.png', 'd.png', 'e.png']); await p.locator('.shot').nth(1).click(); await p.waitForFunction(() => document.querySelector('#fileName')!.textContent === 'd.png'); await film(p, 'Kodak Gold 200'); await set(p, { exposure: 40 }); await p.locator('#toRoll').click(); await p.locator('.mark').nth(2).click();
+    const same = async () => { await says(p, /Đã lấy lại cuộn 3 ảnh/); assert.equal(await p.locator('.shot').count(), 3); assert.equal(await p.locator('.mark[aria-pressed=true]').count(), 1); await p.locator('#rollBack').click(); assert.equal(await p.locator('#fileName').textContent(), 'd.png'); assert.equal(await p.locator('#exposure').inputValue(), '40'); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Kodak Gold 200'); await p.locator('#toRoll').click(); };
+    await p.locator('#rollClear').click(); await p.locator('#toast button').click(); await same();
+    await load(p, ['x.png', 'y.png']).catch(() => {}); await p.locator('#toast button', { hasText: 'Lấy lại cuộn cũ' }).click(); await same();
+    await p.waitForTimeout(1500); await p.reload(); await p.locator('#againOpen').click(); await says(p, /Đã mở lại cuộn 3 ảnh/); await done();
+  });
+  job('retest: see-through parts of a picture become white; an empty picture from the browser is refused', async () => {
+    const { p, done } = await page(), i = new PNG({ width: 60, height: 40 }); for (let k = 0; k < i.data.length; k += 4) i.data.set((k / 4) % 60 < 30 ? [0, 0, 0, 0] : [90, 90, 90, 255], k);
+    await open(p, 'clear.png', PNG.sync.write(i), /Đã mở clear/); await film(p, 'Gốc'); const o = PNG.sync.read((await save(p, '#savePhoto')).data); assert.ok(o.data[(20 * 60 + 10) * 4] > 250); assert.ok(Math.abs(o.data[(20 * 60 + 50) * 4] - 90) < 3);
+    await p.evaluate(() => { const was = window.createImageBitmap; window.createImageBitmap = (async (...a: unknown[]) => { if (a[0] instanceof File) { const c = document.createElement('canvas'); c.width = 40; c.height = 30; return was(c); } return (was as (...a: unknown[]) => Promise<ImageBitmap>)(...a); }) as typeof was; });
+    await open(p, 'cut.jpg', chart, /Không đọc được/); assert.equal(await p.locator('#fileName').textContent(), 'clear.png'); await done();
+  });
   job('graphics taken away: the stage comes back, a roll being saved finishes', async () => {
     const c = await b.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true }); c.setDefaultTimeout(SLOW);
     await c.addInitScript(() => { const w = window as unknown as { gls: WebGL2RenderingContext[] }; w.gls = []; const was = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) { const g = (was as (...a: unknown[]) => unknown).apply(this, a); if (a[0] === 'webgl2' && g && !w.gls.includes(g as WebGL2RenderingContext)) w.gls.push(g as WebGL2RenderingContext); return g; } as typeof was; });
@@ -334,7 +374,7 @@ const opts = { concurrency: 4, timeout: 600000 };
   });
   job('review: saved looks are not overwritten by an automatic name; a newcomer keeps what was set', async () => {
     const { p, done } = await page(), names = () => p.locator('#mine li button:first-child').allTextContents(); await set(p, { contrast: 12 }); await open(p, 'chart.png', chart, /Đã mở/); assert.equal(await p.locator('#contrast').inputValue(), '12'); await film(p, 'Gốc');
-    await press(p, 'keepLook'); await press(p, 'keepLook'); assert.deepEqual(await names(), ['Look 2', 'Look 1']); await p.locator('#mine li:last-child button:last-child').evaluate((e) => (e as HTMLElement).click()); await press(p, 'keepLook'); assert.deepEqual(await names(), ['Look 3', 'Look 2']);
+    const again = async () => { await p.waitForTimeout(800); await press(p, 'keepLook'); }; await press(p, 'keepLook'); await again(); assert.deepEqual(await names(), ['Look 2', 'Look 1']); await p.locator('#mine li:last-child button:last-child').evaluate((e) => (e as HTMLElement).click()); await again(); assert.deepEqual(await names(), ['Look 3', 'Look 2']);
     // arrows walk through saved looks too
     await p.locator('#shelves [data-id=mine]').click(); await p.locator('#stage').click(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowRight'); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Look 2'); await done();
   });

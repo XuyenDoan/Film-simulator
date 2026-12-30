@@ -32,3 +32,4 @@
 | S-028 | 2026-12-30 | Trong cuộn, tông sáng tối thuộc từng ảnh; đường cong, màu và hiệu ứng vẫn thuộc cả cuộn, có ghi rõ | AI, theo hai chuyên gia | Đủ cho việc hay gặp nhất mà không phải viết lại cách giữ cuộn |
 | S-029 | 2026-12-30 | Rực rỡ lên bản 2; bản 1 giữ cho look đã lưu | AI, theo chuyên gia nhiếp ảnh | Màu đỏ rực bị bệt |
 | S-030 | 2026-12-30 | Không đổi đường màu của 53 film, chỉ sửa lời giới thiệu | AI, theo chuyên gia màu | Dữ liệu mở, đang dùng trên web, chưa có ảnh quét để đối chiếu |
+| S-031 | 2026-12-30 | Màn hình điện thoại chỉ dùng bảng màu 17; mỗi cỡ bảng một texture cố định; bảng 33 được so với bảng 17 sau mỗi lần nạp | AI, theo lỗi chủ dự án báo và người thử | Điện thoại thật chớp ảnh rồi đen. Bảng 17 lệch trung bình 0,08 ΔE, mắt không thấy. Chưa tái hiện được trên máy tính nên nguyên nhân mới là suy luận |

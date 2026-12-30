@@ -57,6 +57,8 @@ $('view').addEventListener('webglcontextrestored', async () => { try { renderer.
 
 const maxSide = renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE) as number, maxArea = iOS ? 16_700_000 : 120_000_000;
 const ROWS = matchMedia('(pointer:coarse)').matches ? 192 : 512; // rows drawn at a time when saving
+/** Table points on the stage. A phone stays with the coarse table: no eye sees the difference, and changing tables is where phone graphics went black. Saving uses the fine one. */
+const STAGE = matchMedia('(pointer:coarse)').matches ? 17 : 33;
 
 // ---------------------------------------------------------------- drawing
 let queued = 0, coarse = false, original = false, settle = 0;
@@ -66,7 +68,7 @@ function refresh(dragging = false) {
   queue();
 }
 function queue() { queued ||= requestAnimationFrame(() => {
-  queued = 0; const film = look.film, fine = !coarse && ready(film); renderer.setLook(lit(look, current), cubes, fine ? 33 : 17); paint(); printRoll(); curve.draw(); if (coarse) return;
+  queued = 0; const film = look.film, fine = !coarse && (STAGE < 33 || ready(film)); renderer.setLook(lit(look, current), cubes, fine ? STAGE : 17); paint(); printRoll(); curve.draw(); if (coarse) return;
   if (!fine) void warm(film).then((ok) => { if (ok && look.film === film) queue(); }); else reprint();
 }); }
 
@@ -93,7 +95,7 @@ function paint() {
   const against = !split.hidden && before && other ? other : null, ghost = $<HTMLCanvasElement>('ghost'); ghost.hidden = !against;
   if (against) { // the look used before, drawn once and cut off at the line
     const key = JSON.stringify([against, current && baseOf(current), p, pw, ph, photo.name, renderer.width, turnShown]);
-    if (key !== ghostKey) { ghostKey = key; renderer.setLook(lit(against, current), cubes, 17); renderer.draw(p.v); ghost.width = pw; ghost.height = ph; ghost.getContext('2d')!.drawImage(view, 0, 0); renderer.setLook(lit(look, current), cubes, coarse || !ready(look.film) ? 17 : 33); }
+    if (key !== ghostKey) { ghostKey = key; renderer.setLook(lit(against, current), cubes, 17); renderer.draw(p.v); ghost.width = pw; ghost.height = ph; ghost.getContext('2d')!.drawImage(view, 0, 0); renderer.setLook(lit(look, current), cubes, coarse || !ready(look.film) ? 17 : STAGE); }
     Object.assign(ghost.style, { left: p.left + 'px', top: p.top + 'px', width: p.w + 'px', height: p.h + 'px', clipPath: `inset(0 ${100 - splitAt * 100}% 0 0)` });
   }
   renderer.draw(p.v, original, split.hidden || against ? -1 : p.v.x + p.v.w * splitAt); placeLoupe();
@@ -143,7 +145,7 @@ stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel
 stage.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zoomTo((zoom || fitZoom()) * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), p.x, p.y); }, { passive: false });
 $('fit').onclick = () => { zoom = 0; paint(); };
 $('actual').onclick = () => zoomTo(1 / dpr());
-$('compare').onclick = (e) => { split.hidden = !split.hidden; if (!split.hidden && !e.detail) split.focus({ preventScroll: true }); if (!split.hidden && look.film === 'none' && !byHand() && !owns(current) && !look.exposure && !look.temp && !look.tint) toast('Chưa có gì để so sánh. Hãy chọn một màu trước.'); $('compare').setAttribute('aria-pressed', String(!split.hidden)); paint(); };
+$('compare').onclick = (e) => { if (original) showOriginal(false); split.hidden = !split.hidden; if (!split.hidden && !e.detail) split.focus({ preventScroll: true }); if (!split.hidden && look.film === 'none' && !byHand() && !owns(current) && !look.exposure && !look.temp && !look.tint) toast('Chưa có gì để so sánh. Hãy chọn một màu trước.'); $('compare').setAttribute('aria-pressed', String(!split.hidden)); paint(); };
 $('splitWith').onclick = () => { if (!other) return toast('Hãy dùng thêm một look khác, rồi bấm lại để so hai look.'); before = !before; paint(); };
 const moveSplit = (v: number) => { splitAt = Math.max(0, Math.min(1, v)); split.setAttribute('aria-valuenow', String(Math.round(splitAt * 100))); paint(); };
 split.addEventListener('pointerdown', (e) => split.setPointerCapture(e.pointerId));
@@ -183,8 +185,10 @@ function tryPick() {
   const alone = current && !wholeRoll, r = neutralise(c, look.exposure + (current?.ev ?? 0)); if (alone) { current!.temp = r.temp - look.temp; current!.tint = r.tint - look.tint; } else look = { ...look, temp: r.temp - (current?.temp ?? 0), tint: r.tint - (current?.tint ?? 0) }; syncAll(); refresh();
   if (r.left > 1.2) toast('Đã chỉnh hết mức nhưng chỗ này vẫn còn lệch màu. Nếu nó không phải màu trắng hay xám, hãy chọn chỗ khác.', 6000);
 }
-function endPick(use: boolean) { if (!picking) return; const p = picking; picking = null; $('pickBar').hidden = true; document.body.classList.remove('picking'); if (!use) { look = p.from; if (current && p.base) Object.assign(current, p.base); } placeLoupe(); syncAll(); commit(); refresh(); $('pickWhite').focus({ preventScroll: true }); }
+/** Cancelling takes back the white balance alone; whatever else was changed meanwhile stays. */
+function endPick(use: boolean, focus = true) { if (!picking) return; const p = picking; picking = null; $('pickBar').hidden = true; document.body.classList.remove('picking'); if (!use) { look = { ...look, temp: p.from.temp, tint: p.from.tint }; if (current && p.base) { current.temp = p.base.temp; current.tint = p.base.tint; } } placeLoupe(); syncAll(); commit(); refresh(); if (focus) $('pickWhite').focus({ preventScroll: true }); }
 $('pickCancel').onclick = () => endPick(false); $('pickDone').onclick = () => endPick(true);
+document.addEventListener('click', (e) => { if (picking && !(e.target as Element).closest?.('#stage,#pickWhite,#fit,#actual')) endPick(true, false); }, true); // going on to something else means done
 
 // ---------------------------------------------------------------- changing the look
 let soon = 0; const flush = () => { if (soon) { clearTimeout(soon); soon = 0; commit(); } };
@@ -322,10 +326,11 @@ function drawMine() {
   buildStrip(); printSheet();
 }
 /** A message with a way back. */
-function toastDo(text: string, label: string, act: () => void) { toast(text, 7000); $('toast').append(' ', el('button', { textContent: label, onclick: act })); }
+function toastDo(text: string, label: string, act: () => void, ms = 7000) { toast(text, ms); $('toast').append(' ', el('button', { textContent: label, onclick: act })); }
 const toastUndo = (text: string, back: () => void) => toastDo(text, 'Hoàn tác', () => { back(); toast('Đã lấy lại.', 1500); });
+let keptAt = 0; // a second tap of the same press must not save a second look
 const keep = () => {
-  fresh();
+  fresh(); if (Date.now() - keptAt < 700 && !nameBox.value.trim()) return; keptAt = Date.now();
   let name = nameBox.value.trim(); if (!name) { let n = saved.length + 1; const free = (t: string) => !saved.some((s) => s.name === t), base = (look.film === 'none' ? 'Look' : filmName()).slice(0, 50); while (!free(`${base} ${n}`)) n++; name = `${base} ${n}`; }
   const replaced = saved.find((s) => s.name === name);
   saved = [{ name, look: structuredClone(look) }, ...saved.filter((s) => s.name !== name)]; nameBox.value = ''; drawMine(); const ok = keepSaved(); if (ok && replaced) return toastUndo(`Đã thay look cũ cùng tên "${name}".`, () => { fresh(); saved = saved.map((s) => (s.name === name ? replaced : s)); keepSaved(); drawMine(); });
@@ -422,7 +427,7 @@ function drawLoaded() {
 syncs.push(drawLoaded); new ResizeObserver(drawLoaded).observe(canister); void document.fonts.ready.then(() => { loaded = ''; drawLoaded(); });
 canister.onclick = () => openShelf({
   rolls: () => [...frames.keys()].filter((id) => !styleByKey(id) && !id.startsWith('mine:')).map(rollOf), chosen: () => (styleByKey(look.film) ? 'none' : look.film), thumb: (id) => frames.get(id)?.querySelector('canvas') ?? null, isFav: (id) => favs.has(id), toggleFav, load: chooseFilm,
-  print: (id) => { const k = Math.max(864 / renderer.width, 576 / renderer.height); renderer.setLook(lit(withFilm(id), current), cubes, 17); const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k))); renderer.setLook(lit(look, current), cubes, ready(look.film) ? 33 : 17); return c; },
+  print: (id) => { const k = Math.max(864 / renderer.width, 576 / renderer.height); renderer.setLook(lit(withFilm(id), current), cubes, 17); const c = renderer.render(Math.max(1, Math.round(renderer.width * k)), Math.max(1, Math.round(renderer.height * k))); renderer.setLook(lit(look, current), cubes, ready(look.film) ? STAGE : 17); return c; },
 });
 
 let sheet = 0, sheetOf = '', reprintAt = 0;
@@ -439,7 +444,7 @@ function printSheet() {
       const id = todo.shift()!, c = frames.get(id)?.querySelector('canvas'), mine = id.startsWith('mine:') ? saved.find((s) => 'mine:' + s.name === id) : null; if (!c) continue;
       renderer.setLook({ ...(mine ? known(mine.look) : choose(neutral(), id)), ...base, grainMode: 'off', grain: 0 }, cubes, 17); renderer.render(w, h, c); if (allBox.open) drawTile(id);
     }
-    renderer.setLook(lit(look, current), cubes, coarse || !ready(look.film) ? 17 : 33); paint(); if (todo.length) requestAnimationFrame(step);
+    renderer.setLook(lit(look, current), cubes, coarse || !ready(look.film) ? 17 : STAGE); paint(); if (todo.length) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
@@ -507,7 +512,7 @@ async function importLook(file: File) {
     } else {
       if (!/LUT_[13]D_SIZE/.test(text)) throw new Error(`${file.name} không phải ảnh, cũng không phải look hay LUT.`);
       const { title, ...lut } = parseCube(text), c = unpackCube(packCube({ id: newCube(), title: (title || file.name.replace(/\.(cube|txt)+$/gi, '')).slice(0, 60), lut }))!;
-      const stored = addCube(c); chooseFilm(c.id); setMode('film'); toast(stored ? `Đã nhập LUT "${c.title}".` : `Đã nhập LUT "${c.title}", nhưng bộ nhớ trình duyệt đã đầy nên LUT sẽ mất khi đóng ứng dụng.`);
+      const stored = addCube(c); chooseFilm(c.id); if (shelves.film !== 'all') shelves.film = 'cube'; setMode('film'); toast(stored ? `Đã nhập LUT "${c.title}".` : `Đã nhập LUT "${c.title}", nhưng bộ nhớ trình duyệt đã đầy nên LUT sẽ mất khi đóng ứng dụng.`);
     }
   } catch (e) { toast(e instanceof SyntaxError ? 'File .json này bị hỏng.' : message(e), 9000); }
 }
@@ -583,6 +588,13 @@ async function reopenRoll(m: Meta) {
   const at = Math.max(0, back.findIndex((s) => s.id === m.shots[m.open]?.id)); await open(back[at].file, at + 1, back[at]); if (turn !== rollTurn) return; showRoll(true);
   const lost = m.shots.length - back.length; toast(`Đã mở lại cuộn ${back.length} ảnh.` + (lost ? ` ${lost} ảnh không đọc lại được.` : ''), lost ? 9000 : 4500);
 }
+/** A roll taken away by one tap can be taken back, with its light, crops and marks. */
+const snapRoll = () => ({ shots: roll, light: current ? lightOf(look) : rollLight, look, open: Math.max(0, roll.indexOf(current!)) });
+async function returnRoll(o: ReturnType<typeof snapRoll>) {
+  const turn = ++rollTurn; finishAll(); claim(); keeping = true; unkept = ''; stored.clear(); $('again').hidden = $('rollAgain').hidden = true;
+  roll = o.shots; current = null; rollLight = o.light; look = o.look; committed = JSON.stringify(look); dropSteps(); for (const s of roll) keepShot(s);
+  await open(roll[o.open].file, o.open + 1, roll[o.open]); if (turn === rollTurn) { syncAll(); refresh(); showRoll(true); toast(`Đã lấy lại cuộn ${roll.length} ảnh.`); }
+}
 /** Offer what was left unfinished: the newer of the roll and the single photo first, the other one below it. */
 void Promise.all([kept().catch(() => null), draft().catch(() => null)]).then(([m, d]) => {
   const when = (t: number) => new Date(t).toLocaleString('vi', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }), reopen = $('rollAgain');
@@ -611,7 +623,7 @@ async function readRoll(files: File[], add: boolean, lead: File | null) {
   if (!fresh.length) return toast('Không đọc được ảnh nào. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.', 9000);
   if (!roll.length || !add) { claim(); keeping = true; unkept = ''; stored.clear(); if (!/Firefox/.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => {}); } $('again').hidden = $('rollAgain').hidden = true;
   const shape = lead && single === lead ? crop : null, asCut = shape && fresh.some((s) => s.file === lead) ? await openPhoto(lead!).then(async ({ bitmap }) => fitDevice(cut(await fitDevice(bitmap), shape), 640)).catch(() => null) : null; if (turn !== rollTurn) return;
-  if (!add || lead) finishAll(); const mine = lead && single === lead ? lightOf(look) : null;
+  if (!add || lead) finishAll(); const gone = !add && roll.length ? snapRoll() : null, mine = lead && single === lead ? lightOf(look) : null;
   if (!add) { current = null; rollLight = DARK; if (newcomer) { look = neutral(); committed = JSON.stringify(look); newcomer = false; } } // a new roll starts in its own light
   const first = (lead && fresh.find((s) => s.file === lead)) || fresh[0]; if (mine && first.file === lead) { const b = { ...DARK, ev: mine.ev - rollLight.ev, temp: mine.temp - rollLight.temp, tint: mine.tint - rollLight.tint }; Object.assign(first, b, { was: { ...b } }, asCut && { small: asCut, crop: shape, kept: shape }); syncEv(first); }
   roll = add ? [...roll, ...fresh] : fresh; dropSteps();
@@ -619,8 +631,8 @@ async function readRoll(files: File[], add: boolean, lead: File | null) {
   for (const s of fresh) keepShot(s);
   if (!add || lead) { const at = lead ? roll.indexOf(first) : 0; await open(roll[at].file, at + 1, roll[at]); if (turn !== rollTurn) return; }
   showRoll(true);
-  const over = images.length + (lead ? 1 : 0) - take.length;
-  toast(`Cuộn film có ${roll.length} ảnh. Đổi look hay film, cả cuộn đổi theo.` + (over > 0 ? ` Một cuộn chỉ có 36 ảnh nên ${over} ảnh bị bỏ lại.` : '') + (bad.length ? ` Không đọc được: ${bad.join(', ')}.` : '') + (unkept && ' ' + unkept), over > 0 || bad.length || unkept ? 12000 : 5000);
+  const over = images.length + (lead ? 1 : 0) - take.length, say = (t: string, ms: number) => (gone ? toastDo(t.replace('.', `, thay cuộn cũ ${gone.shots.length} ảnh.`), 'Lấy lại cuộn cũ', () => void returnRoll(gone), 12000) : toast(t, ms));
+  say(`Cuộn film có ${roll.length} ảnh. Đổi look hay film, cả cuộn đổi theo.` + (over > 0 ? ` Một cuộn chỉ có 36 ảnh nên ${over} ảnh bị bỏ lại.` : '') + (bad.length ? ` Không đọc được: ${bad.join(', ')}.` : '') + (unkept && ' ' + unkept), over > 0 || bad.length || unkept ? 12000 : 5000);
 }
 function drawRoll() {
   const n = roll.length; $('rollTitle').textContent = n ? `Cuộn film, ${n} ảnh` : 'Cuộn film'; $('rollEmpty').hidden = !!n; $('rollWith').hidden = !single; $('rollJoin').hidden = !n || n >= ROLL || !single || roll.some((s) => s.file === single); $('rollAdd').hidden = !n || n >= ROLL; $('rollClear').hidden = !n;
@@ -650,9 +662,9 @@ $('toRoll').onclick = () => showRoll(true); $('rollBack').onclick = () => showRo
 $('rollPick').onclick = $('rollAdd').onclick = () => { joining = null; $('rollFiles').click(); }; pick($<HTMLInputElement>('rollFiles'), (f) => { const lead = joining; joining = null; void loadRoll(f, roll.length > 0, lead); });
 let joining: File | null = null; $('rollJoin').onclick = () => { if (reading) return toast('Đang nhập ảnh. Xong rồi hãy bấm lại.'); if (single) void loadRoll([], true, single); }; $('rollWith').onclick = () => { joining = single; $('rollFiles').click(); };
 $('rollClear').onclick = () => {
-  const old = roll, mine = current; finishAll(); roll = []; rollRun++; forgetRoll(); rollLight = DARK; dropSteps();
+  finishAll(); const old = roll, mine = current, gone = snapRoll(); roll = []; rollRun++; forgetRoll(); rollLight = DARK; dropSteps();
   if (mine) { const all = lit(look, mine), light = lightOf(all); look = relight(all, lightOf(look)); current = null; wholeRoll = false; single = mine.file; enter(light); startDraft(mine.file); syncAll(); refresh(); } // the photo on the stage goes on as a photo of its own
-  showRoll(false); toast(`Đã bỏ cuộn ${old.length} ảnh. Ảnh gốc trên máy vẫn còn nguyên.`); };
+  showRoll(false); toastDo(`Đã bỏ cuộn ${old.length} ảnh. Ảnh gốc trên máy vẫn còn nguyên.`, 'Lấy lại cuộn', () => void returnRoll(gone), 12000); };
 
 // ---------------------------------------------------------------- saving
 const box = $<HTMLDialogElement>('saveBox'), size = $<HTMLSelectElement>('size'), format = $<HTMLSelectElement>('format'), quality = $<HTMLSelectElement>('quality'), noPlace = $<HTMLInputElement>('noPlace'), border = $<HTMLInputElement>('border'), noInfo = $<HTMLInputElement>('noInfo'), choiceNow = loadSaveChoice();

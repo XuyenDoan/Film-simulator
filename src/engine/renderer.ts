@@ -149,6 +149,8 @@ void main() {
 }`;
 
 export interface View { x: number; y: number; w: number; h: number }
+const COARSE = 17;
+let noFine = false; // this device cannot draw with the fine table
 const FULL: View = { x: 0, y: 0, w: 1, h: 1 };
 interface Prog { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }
 interface Target { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number }
@@ -162,8 +164,9 @@ export class Renderer {
   dithered = true;
   private pick!: Prog; private shrink!: Prog; private blur!: Prog; private final!: Prog;
   private src: WebGLTexture | null = null; private lut!: WebGLTexture; private tab!: WebGLTexture; private lutN = 0;
+  private luts = new Map<number, { t: WebGLTexture; key: string }>(); private tried = true; private setups = 0; private cubes = new Map<string, Lut3D>();
   private soft = new Map<number, { key: string; at: Target }>(); private softFormat!: number;
-  private look: Look | null = null; private black = [0, 0, 0]; private lutKey = ''; private tabKey = ''; private tabOn = false; private lutOn = false;
+  private look: Look | null = null; private black = [0, 0, 0]; private tabKey = ''; private tabOn = false; private lutOn = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
@@ -174,9 +177,10 @@ export class Renderer {
   setup() {
     const gl = this.gl; this.softFormat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float') ? gl.RGBA16F : gl.RGBA8;
     this.pick = this.program(PICK); this.shrink = this.program(SHRINK); this.blur = this.program(BLUR); this.final = this.program(FINAL);
-    gl.bindVertexArray(gl.createVertexArray()); this.lut = gl.createTexture()!; this.tab = gl.createTexture()!; this.lutN = 0; this.lutKey = this.tabKey = ''; this.src = null; this.soft.clear();
+    gl.bindVertexArray(gl.createVertexArray()); this.luts.clear(); this.tried = true; if (++this.setups > 2) noFine = true; // lost twice: ask less of this card
+     this.tab = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.tab); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 1024, 1); this.params(gl.TEXTURE_2D, gl.LINEAR); this.lutN = 0; this.tabKey = ''; this.src = null; this.soft.clear();
     // The shader always has a table bound, even when a look needs none.
-    this.setLut({ size: 2, data: new Float32Array(24) }); this.setTab(null);
+    this.setLut({ size: 2, data: new Float32Array(24) }, ''); this.setTab(null);
   }
   get lost() { return this.gl.isContextLost(); }
 
@@ -204,7 +208,7 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.src);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.generateMipmap(gl.TEXTURE_2D); this.params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR);
-    if (this.look) this.updateSoft(this.look);
+    if (this.look) this.updateSoft(this.look); this.tried = false;
   }
   /** Let go of the photo: a 24-megapixel one takes about 128 MB on the card. */
   clear() { const gl = this.gl; if (this.src) gl.deleteTexture(this.src); this.src = null; for (const s of this.soft.values()) this.drop(s.at); this.soft.clear(); }
@@ -213,24 +217,41 @@ export class Renderer {
   /** size: points of the colour table; 17 is quick enough while a slider moves, 33 is what gets saved. */
   setLook(l: Look, cubes: Map<string, Lut3D>, size = 33) {
     this.lutOn = needsTable(l, cubes);
-    if (this.lutOn) { const key = size + tableKey(l); if (key !== this.lutKey) { this.setLut(tableOf(l, size, cubes)); this.lutKey = key; } }
+    if (noFine) size = Math.min(size, COARSE);
+    this.cubes = cubes; if (this.lutOn) this.useTable(l, size, cubes);
     const { contrast, highlights, shadows, whites, blacks, fade, white, curves } = l, tk = JSON.stringify([contrast, highlights, shadows, whites, blacks, fade, white, curves]);
     if (tk !== this.tabKey) { this.setTab(channelFns(l)); this.tabKey = tk; }
     this.look = l; this.black = l.vignette ? fullFn(l, cubes)([0, 0, 0]).map((v) => toLinear(clamp01(v))) : [0, 0, 0]; this.updateSoft(l);
   }
+  private useTable(l: Look, size: number, cubes: Map<string, Lut3D>) {
+    const key = tableKey(l), had = this.luts.get(size); if (had?.key === key) { this.lut = had.t; this.lutN = size; } else this.setLut(tableOf(l, size, cubes), key);
+  }
+  /** Some phones draw black with a fine table though they accept it. Compare every new one with the coarse table, on the photo itself, and stay with that if so. */
+  private tryFine() {
+    if (this.tried || !this.lutOn || this.lutN <= COARSE || !this.src || !this.look) return; this.tried = true;
+    const gl = this.gl, l = this.look, size = this.lutN, n = 24, t = gl.createTexture(), f = gl.createFramebuffer(), px = new Uint8Array(n * n * 4);
+    const light = () => { this.paint(FULL, n, n, n, n, false, false, -1); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i] + px[i + 1] + px[i + 2]; return s / (n * n * 3); };
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, n, n);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    const fine = light(); this.useTable(l, COARSE, this.cubes); const coarse = light();
+    if (!this.lost && Math.abs(fine - coarse) > 0.25 * coarse + 2) noFine = true; else this.useTable(l, size, this.cubes);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteTexture(t);
+  }
 
-  private setLut(l: Lut3D) {
+  private setLut(l: Lut3D, key: string) {
     const gl = this.gl, n = l.size, px = new Float32Array(n ** 3 * 4);
     for (let i = 0, j = 0; i < l.data.length; i += 3) { px[j++] = l.data[i]; px[j++] = l.data[i + 1]; px[j++] = l.data[i + 2]; px[j++] = 1; }
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, this.lut);
-    if (n === this.lutN) gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, n, n, n, gl.RGBA, gl.FLOAT, px);
-    else { gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.FLOAT, px); this.params(gl.TEXTURE_3D, gl.LINEAR); this.lutN = n; }
+    // One texture for each size, its room asked for once: asking again for a texture in use is where phone drivers go wrong.
+    let at = this.luts.get(n); gl.activeTexture(gl.TEXTURE1);
+    if (at) gl.bindTexture(gl.TEXTURE_3D, at.t);
+    else { at = { t: gl.createTexture()!, key }; this.luts.set(n, at); gl.bindTexture(gl.TEXTURE_3D, at.t); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA16F, n, n, n); this.params(gl.TEXTURE_3D, gl.LINEAR); }
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, n, n, n, gl.RGBA, gl.FLOAT, px); at.key = key; this.lut = at.t; this.lutN = n; if (n > COARSE) this.tried = false;
   }
   /** Tone and curves, 1024 steps for each channel. */
   private setTab(fns: ((x: number) => number)[] | null) {
     this.tabOn = !!fns; const gl = this.gl, px = new Float32Array(1024 * 4);
     for (let i = 0; i < 1024; i++) for (let k = 0; k < 4; k++) px[4 * i + k] = k === 3 ? 1 : fns ? fns[k](i / 1023) : i / 1023;
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tab); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1024, 1, 0, gl.RGBA, gl.FLOAT, px); this.params(gl.TEXTURE_2D, gl.LINEAR);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tab); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, 1, gl.RGBA, gl.FLOAT, px);
   }
 
   private target(w: number, h: number): Target {
@@ -277,7 +298,7 @@ export class Renderer {
 
   /** split: photo x (0..1) left of which the untouched photo shows */
   draw(v: View, original = false, split = -1) {
-    if (!this.src || !this.look) return;
+    if (!this.src || !this.look) return; this.tryFine();
     const { width: w, height: h } = this.canvas;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.paint(v, w, h, w / v.w, h / v.h, true, original, split);
@@ -285,7 +306,7 @@ export class Renderer {
 
   /** The whole photo at w x h into a 2D canvas, a strip at a time so that any size the canvas takes will do. */
   private *strips(w: number, h: number, out: HTMLCanvasElement, rows: number): Generator<number, HTMLCanvasElement> {
-    const gl = this.gl, strip = Math.min(rows, h), t = gl.createTexture(), f = gl.createFramebuffer(); if (this.lost || !this.src) throw new LostContext();
+    const gl = this.gl, strip = Math.min(rows, h), t = gl.createTexture(), f = gl.createFramebuffer(); if (this.lost || !this.src) throw new LostContext(); this.tryFine();
     out.width = w; out.height = h; const ctx = out.getContext('2d'); if (!ctx) throw new Error(NO_ROOM); const all = new Uint8ClampedArray(w * strip * 4);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, strip);
     gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);

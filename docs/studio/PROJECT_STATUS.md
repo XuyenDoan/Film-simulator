@@ -1,7 +1,7 @@
 # Nâng cấp Film Look Lab thành studio màu: trạng thái
 
 - Cập nhật: 2026-12-30
-- Nhánh: `studio` (chỉ trên máy, chưa commit, chưa push; bản đang chạy trên web không đổi)
+- Nhánh: `main`; bản studio đã lên web từ bản 13. Đang chờ xác nhận bản sửa lỗi ảnh đen trên điện thoại thật (S-031).
 - Giai đoạn hiện tại: **xong cả 8 giai đoạn**, chờ chủ dự án quyết định đưa lên web
 
 | Cổng | Trạng thái |

@@ -23,7 +23,7 @@ Engine 33/33, trình duyệt 65/65, bố cục 8 cỡ và máy chủ đạt. Chi
 
 ## Còn dang dở
 
-- Chưa commit, chưa push: chờ chủ dự án đồng ý. Push vào `main` là lên web thật.
+- Đã push vào `main`, lên web là bản 13. Chủ dự án thử trên điện thoại: chọn look thì ảnh chớp rồi đen; đã sửa trên máy (S-031), chờ đưa lên và thử lại trên đúng máy đó.
 - Chưa thử trên điện thoại thật, Safari, Firefox; chưa có người thật dùng.
 
 ## Hướng dẫn tiếp tục

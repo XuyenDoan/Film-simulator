@@ -85,6 +85,14 @@ export const tooBig = (file: File, max: number) => { if (file.size > max) throw 
 /** exif: the photo's own block, untouched; it must go through cleanExif before being saved. */
 export interface Photo { bitmap: ImageBitmap; name: string; exif: Uint8Array | null; shot: Shot | null; fromRaw: boolean }
 
+/** Safari gives an empty picture for a file whose end is missing, instead of an error; see-through parts would turn black. Refuse the first, put white behind the second. */
+async function solid(b: ImageBitmap): Promise<ImageBitmap> {
+  const k = Math.min(1, 512 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
+  const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return b; x.drawImage(b, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data; let most = 0, least = 255;
+  for (let i = 3; i < d.length; i += 4) { if (d[i] > most) most = d[i]; if (d[i] < least) least = d[i]; }
+  if (!most) { b.close(); throw new Error('empty'); } if (least === 255) return b;
+  c.width = b.width; c.height = b.height; const y = c.getContext('2d')!; y.fillStyle = '#fff'; y.fillRect(0, 0, c.width, c.height); y.drawImage(b, 0, 0); b.close(); const out = await createImageBitmap(c); c.width = c.height = 0; return out;
+}
 export async function openPhoto(file: File): Promise<Photo> {
   const name = file.name.replace(/\.[^.]+$/, '') || 'anh', isRaw = /\.(nef|nrw|dng|arw|cr2|pef|rw2)$/i.test(file.name);
   if (isRaw) {
@@ -92,7 +100,7 @@ export async function openPhoto(file: File): Promise<Photo> {
     const raw = new Uint8Array(await file.arrayBuffer());
     for (const j of embeddedJpegs(raw)) {
       try {
-        const bitmap = await createImageBitmap(new Blob([j as BlobPart], { type: 'image/jpeg' })), e = readExif(j);
+        const bitmap = await solid(await createImageBitmap(new Blob([j as BlobPart], { type: 'image/jpeg' }))), e = readExif(j);
         return { bitmap, name, exif: e, shot: readShot(raw, 0), fromRaw: true };
       } catch { /* not a displayable JPEG (e.g. lossless RAW data): try the next one */ }
     }
@@ -101,7 +109,7 @@ export async function openPhoto(file: File): Promise<Photo> {
   const head = new Uint8Array(await file.slice(0, 262144).arrayBuffer()), size = pictureSize(head);
   if (size && size[0] * size[1] > LIMITS.pixels) throw new Error(`Ảnh ${size[0]} × ${size[1]} quá lớn. Ứng dụng mở được ảnh tới 150 triệu điểm ảnh.`);
   let bitmap: ImageBitmap;
-  try { bitmap = await createImageBitmap(file); } catch {
+  try { bitmap = await solid(await createImageBitmap(file)); } catch {
     throw new Error(/\.(heic|heif)$/i.test(file.name) ? 'Trình duyệt này không đọc được HEIC. Hãy đổi ảnh sang JPEG rồi mở lại.' : 'Không đọc được file này. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.');
   }
   const exif = readExif(head);

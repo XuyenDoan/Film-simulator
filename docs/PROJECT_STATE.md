@@ -8,7 +8,8 @@ Tạo màu film cho ảnh JPEG/NEF (máy chính: Nikon Z50II), dùng trên máy 
 
 ## Hiện tại
 
-- **Bản studio** (nhánh `studio`, chỉ trên máy, chưa commit, chưa push): 39 look, chỉnh màu đầy đủ. Trạng thái và việc còn lại: `docs/studio/PROJECT_STATUS.md`. Các mục dưới đây tả bản đang chạy trên web.
+- **Bản studio** (trên `main`, đã lên web từ bản 13): 39 look, chỉnh màu đầy đủ. Trạng thái và việc còn lại: `docs/studio/PROJECT_STATUS.md`.
+- **Lỗi đang xử lý:** điện thoại thật chọn look thì ảnh chớp rồi đen (S-031). Đã sửa theo suy luận, chờ xác nhận trên đúng máy đó.
 - Bản đang chạy: xem `/healthz` trên máy chủ hoặc GitHub Releases.
 - Mới nhất: chỉnh sáng riêng từng ảnh trong cuộn và mở lại cuộn đang dở (SESSION_004).
 - Tự triển khai hoạt động: push vào `main` → test → release → máy chủ tải về, khoảng 3–4 phút.

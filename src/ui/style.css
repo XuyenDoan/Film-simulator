@@ -254,7 +254,7 @@ fieldset:not(:has(legend)){border:0;padding:0}
 @media(max-width:389px){#rollBar h2{font-size:17px}#rollBar button{padding:0 6px}h1{font-size:16px;white-space:normal}header button:not(.icon){padding:0 10px}}
 @media(min-width:700px) and (orientation:portrait) and (max-width:1100px){#panel section:not([data-of=look]):not([data-of=curve]) .body{column-count:2;column-gap:28px}#panel .body>*{break-inside:avoid}.cell{width:140px}}
 /* short phones: the view buttons sit on the photo */
-@media(max-height:599px) and (max-width:559px){#viewTools{grid-area:stage;align-self:end;z-index:1;background:rgb(20 20 20/.7);height:40px}#viewTools button{min-height:40px}.dragging #viewTools{visibility:hidden}.frame canvas{aspect-ratio:auto;height:56px}#panel{height:calc(55dvh - 102px)}[data-focus=curve] .point{display:none}#hello{bottom:48px}#hello span{display:none}#pickBar{bottom:48px}}
+@media(max-height:599px) and (max-width:559px){#viewTools{grid-area:stage;align-self:end;z-index:1;background:rgb(20 20 20/.7);height:40px}#viewTools button{min-height:40px}.dragging #viewTools{visibility:hidden}.frame canvas{aspect-ratio:auto;height:56px}#panel{height:calc(55dvh - 102px)}[data-focus=curve] .point{display:none}#hello{bottom:48px}#hello span{display:none}#pickBar{bottom:4px}.picking #viewTools{visibility:hidden}}
 /* a phone on its side: photo left, controls right, tabs in the header */
 @media(max-height:560px) and (min-width:560px){
   body,body.wideStage{grid-template:"head tabs undo" 48px "stage stage films" auto "stage stage panel" minmax(0,1fr) "bar bar panel" auto / auto minmax(0,1fr) 300px}
@@ -283,7 +283,8 @@ body:has(#roll:not([hidden])) .step{visibility:hidden}
 @media(max-width:1439px){.frame span{font-stretch:66%}}
 @media(max-width:1279px){#shelves [data-id=recent]:disabled{display:none}}
 @media(pointer:coarse){#mode button{min-height:42px}#cropTools .row{grid-template:auto 44px/minmax(0,1fr) auto}#cropTools input[type=range]{height:44px}}
-@media(max-width:359px){#tabs button{font-size:13px;font-stretch:80%}}
+@media(max-height:560px) and (min-width:560px) and (max-width:639px){#tabs button{font-size:12px;font-stretch:66%}}
+@media(max-width:359px){[data-of=curve] .pointTools{gap:4px}[data-of=curve] .pointTools button{padding:0 3px;font-size:13px;font-stretch:80%}#tabs button{font-size:13px;font-stretch:80%}}
 @media(max-width:820px){body:has(#roll:not([hidden])) #toast{top:auto;bottom:var(--roll,24px)}}
 #grains button{font-size:14px;font-stretch:80%;padding:0 2px}
 #againOther{grid-column:1/-1;margin-top:8px}#rollJoin:not([hidden]){display:block;margin:8px 16px;border-color:#777;background:none;color:#fff}

@@ -74,6 +74,22 @@ Chủ dự án yêu cầu. Tất cả là **AI đóng vai**, chưa từng thấy
 
 **Hai chuyên gia kiểm lại sau khi sửa** (AI, cùng người): chuyên gia nhiếp ảnh 8 và 8,5 (trước 7 và 8), nói bẫy đổi cả cuộn đã hết, tường đỏ của Rực rỡ không còn bệt (0,00% so với 2,35%), nhưng Rực rỡ giờ hơi hiền ở màu đỏ. Nhiếp ảnh gia 7,5 và 7 (trước 7 và 7): tin dùng cho ảnh xem trước và bộ đăng mạng, **chưa** cho ảnh cưới giao khách, vì chưa sửa riêng màu da từng ảnh và chưa chép phần chỉnh cho vài ảnh đã chọn. Dấu "đã chỉnh" không hiện ngay, được chỉ ra ở lượt kiểm lại, đã sửa và có test.
 
+## Lượt 4, 2026-12-30: thử lại toàn bộ sau lỗi ảnh đen trên điện thoại thật
+
+Chủ dự án mở app trên điện thoại: chọn look thì ảnh chớp rồi đen. Năm **AI đóng vai** thử lại mọi tính năng trên Edge giả lập điện thoại và WebKit, bằng ảnh mẫu công khai. Không ai làm ảnh đen được trên card đồ họa của máy tính; chỉ khi cố tình làm hỏng card mới ra.
+
+**Đã sửa, có test**
+- Ảnh đen: trên điện thoại màn hình chỉ dùng bảng màu 17; bảng 33 (lúc lưu) được so lại sau mỗi lần nạp, hỏng thì dùng bảng 17. Chưa xác nhận trên máy thật.
+- Hủy lấy điểm trắng làm mất chỉnh sửa khác; thanh lấy điểm trắng nằm lại trên màn hình khác.
+- Chạm đúp Lưu look ra hai look. Gõ "50%" không nhận. So sánh khi đang xem ảnh gốc thì hai bên giống nhau.
+- Bỏ cuộn, hoặc mở nhiều ảnh thay cuộn cũ: có nút lấy lại.
+- File JPEG thiếu đuôi mở thành ảnh đen trên WebKit; phần trong suốt của PNG thành đen (nay thành trắng).
+
+**Đã sửa, xem bằng mắt:** tên thẻ chồng nhau ở 568 × 320; thanh lấy điểm trắng che kính lúp và chữ tràn nút đường cong ở 320 × 568. **Đã sửa, chưa có test:** nhập LUT thì kệ film chuyển tới LUT đó.
+
 ## Chưa làm
+
+Bỏ riêng một ảnh khỏi cuộn, sắp lại thứ tự ảnh trong cuộn, cắt cỡ đăng mạng trước khi thêm khung và ngày.
+
 
 Giữ màu áo, biểu đồ sáng và cảnh báo cháy màu, tự cân hai ảnh cho giống nhau, chép phần chỉnh cho vài ảnh đã chọn, chỉnh riêng khuôn mặt, làm mịn da, gửi look bằng mã QR, so hai look cạnh nhau, lịch sử sau khi mở lại trang, chỉnh màu da riêng từng ảnh trong cuộn, hoàn tác phần cắt, xem 100% đúng vào khuôn mặt, phím tắt để khoanh ảnh.
