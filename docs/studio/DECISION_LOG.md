@@ -29,3 +29,6 @@
 | S-025 | 2026-12-30 | Chỉnh riêng khuôn mặt, biểu đồ sáng, mã QR để bản sau | AI | Mỗi cái là phần lớn, chưa có người thật xác nhận cần |
 | S-026 | 2026-12-30 | Look từ bản web cũ giữ da ở mức 0 cho tới khi bấm Bỏ chỉnh tay | AI, theo nghiệm thu | Màu cũ không được tự đổi |
 | S-027 | 2026-12-30 | Không đưa báo cáo chân dung và link bài cá nhân lên repo công khai | AI, theo nghiệm thu | Liên quan tới người thật |
+| S-028 | 2026-12-30 | Trong cuộn, tông sáng tối thuộc từng ảnh; đường cong, màu và hiệu ứng vẫn thuộc cả cuộn, có ghi rõ | AI, theo hai chuyên gia | Đủ cho việc hay gặp nhất mà không phải viết lại cách giữ cuộn |
+| S-029 | 2026-12-30 | Rực rỡ lên bản 2; bản 1 giữ cho look đã lưu | AI, theo chuyên gia nhiếp ảnh | Màu đỏ rực bị bệt |
+| S-030 | 2026-12-30 | Không đổi đường màu của 53 film, chỉ sửa lời giới thiệu | AI, theo chuyên gia màu | Dữ liệu mở, đang dùng trên web, chưa có ảnh quét để đối chiếu |

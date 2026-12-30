@@ -5,7 +5,9 @@ export const message = (e: unknown) => (e instanceof Error ? e.message : String(
 export const dpr = () => Math.min(3, window.devicePixelRatio || 1);
 export const kids = (e: Element) => [...e.children] as HTMLElement[];
 let toastTimer = 0;
-export function toast(text: string, ms = 4500) { const t = $('toast'), r = $('stage').getBoundingClientRect(); t.style.setProperty('--x', r.left + r.width / 2 + 'px'); t.style.setProperty('--w', r.width - 24 + 'px'); t.style.setProperty('--b', innerHeight - r.bottom + 12 + 'px'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('show'), ms); }
+/** A message in the way goes with the next tap; one with a button, or about work under way, stays. */
+let shownAt = 0, passing = false; document.addEventListener('pointerdown', (e) => { const t = $('toast'); if (passing && Date.now() - shownAt > 500 && !t.contains(e.target as Node) && !t.querySelector('button')) t.classList.remove('show'); }, true);
+export function toast(text: string, ms = 4500) { const t = $('toast'), r = $('stage').getBoundingClientRect(); t.style.setProperty('--x', r.left + r.width / 2 + 'px'); t.style.setProperty('--w', r.width - 24 + 'px'); t.style.setProperty('--b', innerHeight - r.bottom + 12 + 'px'); t.style.setProperty('--roll', Math.max(24, innerHeight - r.bottom + 12) + 'px'); t.textContent = text; t.classList.add('show'); shownAt = Date.now(); passing = ms < 30000; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('show'), ms); }
 /** Arrow keys walk through a group of radio buttons, and Tab stops there once. */
 export function arrows(box: HTMLElement) {
   box.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!d) return; const all = kids(box), at = all.indexOf(document.activeElement as HTMLElement); if (at < 0) return; e.preventDefault(); e.stopPropagation(); const n = all[(at + d + all.length) % all.length]; n.focus(); n.click(); });

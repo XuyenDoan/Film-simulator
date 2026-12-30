@@ -67,6 +67,7 @@ view.addEventListener('keydown', (e) => {
 
 export const closeCrop = () => box.close();
 $('cropCancel').onclick = closeCrop; box.addEventListener('close', () => { img = null; grab = null; view.width = view.height = 0; });
+box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !(e.target as Element).closest('button')) { e.preventDefault(); done.click(); } });
 done.onclick = async () => { const t = done.textContent; done.disabled = true; done.textContent = 'Đang cắt…'; await new Promise((r) => setTimeout(r, 30)); try { await use(now()); } finally { done.disabled = false; done.textContent = t; box.close(); } };
 /** preview: a small copy of the whole photo; w, h: the photo's real size. */
 export function editCrop(preview: HTMLCanvasElement, w: number, h: number, c: Crop | null, apply: (c: Crop) => Promise<void>) {

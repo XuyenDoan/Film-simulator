@@ -1,6 +1,6 @@
 # Báo cáo kiểm thử
 
-Cập nhật 2026-12-30 (nhánh `studio`, chưa đưa lên web). Hai người kiểm thử xem build `83105943…`; test tự động chạy trên build `2594bc43…`, bản chuẩn bị phát hành. Người nghiệm thu cho ĐẠT build `793be0f2…`, trước ba sửa đổi nhỏ cuối cùng.
+Cập nhật 2026-12-30 (nhánh `studio`, chưa đưa lên web). Hai người kiểm thử xem build `83105943…`; test tự động chạy trên bản có các sửa đổi sau lượt thử thứ 3. Người nghiệm thu cho ĐẠT build `793be0f2…`, trước các sửa đổi đó.
 
 ## Kết luận
 
@@ -11,7 +11,7 @@ Hai người kiểm thử độc lập, đều là **AI**, cho **ĐẠT** ở l�
 | Phần | Kết quả |
 |---|---|
 | Engine | 33/33 |
-| Trình duyệt (Edge) | 65/65 |
+| Trình duyệt (Edge) | 67/67 |
 | Bố cục, 8 cỡ màn hình | Đạt |
 | Máy chủ | Đạt |
 

@@ -21,7 +21,7 @@
  "style:amber@1": "17c72ef437bd",
  "style:cinema-flat@1": "198ed5089b1a",
  "style:standard@1": "b906d05d80ef",
- "style:vivid@1": "1a0679eefa0f",
+ "style:vivid@2": "6aae1a94f501",
  "style:soft-vivid@1": "b20eef801ff2",
  "style:portrait-gold@1": "22b28c52ac2e",
  "style:crimson@1": "a1f4ba2d46ef",
@@ -37,5 +37,6 @@
  "style:warm-brown@1": "ae9254eed64d",
  "style:cool-blue@1": "761b3235dad0",
  "style:flash-party@1": "1a3bcb7d9beb",
- "style:digicam@1": "21baaeaca0ba"
+ "style:digicam@1": "21baaeaca0ba",
+ "style:vivid@1": "1a0679eefa0f"
 }

@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import { 
 import { deltaE2000, oklabToSrgb, srgbToLab, srgbToOklab, type RGB } from '../src/engine/color.ts';
 import { FILMS } from '../src/engine/film.ts';
 import { bake, sample } from '../src/engine/lut.ts';
-import { FIRST_PICKS, GROUPS, SCENES, STYLES, styleByKey, styleKey } from '../src/engine/styles.ts';
+import { FIRST_PICKS, GROUPS, SCENES, RETIRED, STYLES, styleByKey, styleKey } from '../src/engine/styles.ts';
 import { choose, colourFn, effect, fullFn, isMono, neutral, sanitize, withGrain, type Look } from '../src/engine/look.ts';
 import { channelFns, curveFn } from '../src/engine/grade.ts';
 import { apart, CHART, meanDE, SKIN, skinShift } from './charts.ts';
@@ -84,7 +84,7 @@ test('even skin: yellow and green patches come to common skin, lips and other co
 /** A released recipe never changes, so that old looks keep their colour: a new version gets a new number. */
 const RELEASED: Record<string, string> = JSON.parse(readFileSync(new URL('./recipes.json', import.meta.url), 'utf8'));
 test('released recipes do not change', () => {
-  const now = Object.fromEntries(STYLES.map((s) => [styleKey(s), createHash('sha1').update(JSON.stringify([s.recipe, s.effects])).digest('hex').slice(0, 12)]));
+  const now = Object.fromEntries([...STYLES, ...RETIRED].map((s) => [styleKey(s), createHash('sha1').update(JSON.stringify([s.recipe, s.effects])).digest('hex').slice(0, 12)]));
   if (process.env.RELEASE) writeFileSync(new URL('./recipes.json', import.meta.url), JSON.stringify({ ...now, ...RELEASED }, null, 1) + '\n'); // adds new ones, never replaces
   for (const [k, h] of Object.entries(RELEASED)) assert.equal(now[k], h, k + ' was released with other numbers'); assert.deepEqual(Object.keys(now).filter((k) => !(k in RELEASED) && !process.env.RELEASE), [], 'new recipes: run once with RELEASE=1');
 });

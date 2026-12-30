@@ -37,8 +37,8 @@ export const LABELS: Partial<Record<Slider, string>> = {
 };
 /** What a step did, for the history. */
 export function changeName(a: Look, b: Look, cubes: Cube[]): string {
-  if (a.film !== b.film) return b.film === 'none' ? (JSON.stringify(b) === JSON.stringify(neutral()) ? 'Về ảnh gốc' : 'Bỏ look') : nameOf(b.film, cubes);
-  const keys = (Object.keys(LABELS) as Slider[]).filter((k) => a[k] !== b[k]), v = (n: number) => (n > 0 ? '+' : '') + n; if (keys.length === 1) return keys[0] === 'seed' ? 'Hạt khác' : `${LABELS[keys[0]]} ${RANGES[keys[0]][0] < 0 ? v(b[keys[0]]) : b[keys[0]]}`;
+  if (a.film !== b.film) return b.film === 'none' ? (JSON.stringify(b) === JSON.stringify(neutral()) ? 'Về màu gốc' : 'Bỏ look') : nameOf(b.film, cubes);
+  const keys = (Object.keys(LABELS) as Slider[]).filter((k) => a[k] !== b[k]), v = (n: number) => (n > 0 ? '+' : '') + n; if (keys.length === 1) return keys[0] === 'seed' ? 'Hạt khác' : keys[0] === 'exposure' ? `Sáng ${(b.exposure > 0 ? '+' : '') + (b.exposure / 100).toFixed(2).replace('.', ',')}` : `${LABELS[keys[0]]} ${RANGES[keys[0]][0] < 0 ? v(b[keys[0]]) : b[keys[0]]}`;
   const m = b.mixer.findIndex((x, i) => x.some((q, k) => q !== a.mixer[i][k])); if (!keys.length && m >= 0) return `Dải ${BANDS[m].name.toLowerCase()}`;
   const c = (['all', 'red', 'green', 'blue'] as const).findIndex((k) => String(a.curves[k]) !== String(b.curves[k])); if (!keys.length && c >= 0) return `Đường cong ${['chung', 'đỏ', 'lục', 'lam'][c]}, ${b.curves[(['all', 'red', 'green', 'blue'] as const)[c]].length / 2} điểm`;
   const w = b.wheels.findIndex((x, i) => String(x) !== String(a.wheels[i])); if (!keys.length && w >= 0) return `Bánh xe ${['vùng tối', 'vùng giữa', 'vùng sáng'][w]}, đậm ${b.wheels[w][1]}`; if (!keys.length && a.filmWb !== b.filmWb) return 'Cân bằng trắng của film';

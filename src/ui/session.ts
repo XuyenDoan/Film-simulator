@@ -4,7 +4,7 @@ import type { Shot } from '../engine/files.ts';
 
 /** One photo as stored. `small`: its contact-sheet copy, so reopening does not have to decode every photo again. */
 export interface KeptShot { file: File; small: Blob; shot: Shot | null }
-export interface Entry { id: string; marked: boolean; crop: Crop | null; ev: number; temp?: number; tint?: number }
+export interface Entry { id: string; marked: boolean; crop: Crop | null; ev: number; temp?: number; tint?: number; contrast?: number; highlights?: number; shadows?: number; whites?: number; blacks?: number }
 export interface Meta { at: number; /** the open page it belongs to */ owner?: string; /** the light set for the whole roll; missing in rolls kept by older versions */ light?: { ev: number; temp: number; tint: number }; open: number; shots: Entry[] }
 
 const STORE = 'roll', META = 'meta';

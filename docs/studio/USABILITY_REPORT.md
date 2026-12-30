@@ -49,6 +49,31 @@ Trung bình bảy vai: 7,3 lên 7,6. Chênh nhỏ, với bảy AI thì **không 
 
 Sửa sau lượt 2, có test, **chưa có ai thử lại**: nút **Về màu gốc** ngay trên ảnh khi đang Xem gốc; ảnh đang mở vào chung nhóm nguyên như đang chỉnh; thẻ "Vừa dùng", "Yêu thích" xuống cuối hàng để không xô lệch; nút hạt Mạnh; hạt đặt mạnh gọn hơn; kính lọc Vàng, Cam, Đỏ, Lục cho đen trắng; nút Mở look từ file cạnh nút xuất; bỏ từ "kiểu".
 
+## Lượt 3, 2026-12-30: bảy người mới, có bốn chuyên gia
+
+Chủ dự án yêu cầu. Tất cả là **AI đóng vai**, chưa từng thấy app, thử trên trình duyệt giả lập với ảnh mẫu công khai. Dùng build `2594bc43…`.
+
+| Người thử | Dễ dùng | Chất lượng ảnh | Vướng nặng nhất |
+|---|---|---|---|
+| Bạn trẻ 17, thời trang Hàn | 7 (hài lòng chung) | | Ảnh nhỏ cắt mất đầu người |
+| Bạn trẻ 19, đồ đường phố và đồ cũ | 7 (hài lòng chung) | | Vuốt hàng thẻ quá đà thì trang trắng, một lần |
+| Chuyên gia nhiếp ảnh | 7 | 8 | Trong cuộn, chỉnh một ảnh mà cả cuộn đổi, không báo |
+| Nhiếp ảnh gia đi làm | 7 | 7 | Như trên; phím mũi tên đổi look thay vì đổi ảnh |
+| Chuyên gia dễ dùng và tiếp cận | 7,5 | 8 | Phím mũi tên đổi look từ nút không liên quan |
+| Chuyên gia màu phim | 8 | 7 | Vài film không giống film thật cùng tên |
+| Stylist thời trang | 7 | 8 | Look làm lệch màu áo mà không có nhắc |
+
+**Đã sửa, có test:** Tương phản, Vùng sáng, Vùng tối và hai đầu sáng tối chỉnh được riêng từng ảnh trong cuộn; phần nào đổi cả cuộn thì ghi rõ; phím mũi tên; Esc tắt so sánh, vạch so sánh nhận bàn phím.
+**Đã sửa, chỉ xem bằng mắt hoặc qua test bố cục:** ảnh nhỏ thấy mặt; câu báo không đè nút, biến mất khi chạm; chặn vuốt quá đà làm lùi trang; look Rực rỡ bản 2 không làm bệt màu đỏ; kính lọc đen trắng mạnh hơn; tên file cỡ nhỏ có kèm cỡ; lưu cả cuộn theo khung 9:16; nhớ định dạng khi lưu cuộn; nút Lưu thành look của tôi; vài chỗ chữ.
+
+**Không sửa, và vì sao**
+- Pro 400H, Velvia 50, Ektar, Gold 200, Portra, CineStill 800T: chuyên gia nói lệch so với film thật (theo hiểu biết, không đối chiếu ảnh quét). Đường màu lấy từ bộ dữ liệu mở và đang được dùng trên web, nên không tự ý đổi. Phần giới thiệu film nay nói rõ điều này.
+- Vài look khá giống nhau: Hong Kong xưa, Hoàng hôn phim, Ấm nâu; Sớm Kyoto, Seoul dịu.
+
+**Màu quần áo:** stylist đo trên một áo khoác hồng. Dịu mà tươi giữ màu tốt nhất (lệch 1,3 ΔE), Chân dung vàng nhạt 2,5; Nhật trong trẻo 5,7 và Neon Hong Kong 6,3 thì không nên dùng cho ảnh bán hàng.
+
+**Hai chuyên gia kiểm lại sau khi sửa** (AI, cùng người): chuyên gia nhiếp ảnh 8 và 8,5 (trước 7 và 8), nói bẫy đổi cả cuộn đã hết, tường đỏ của Rực rỡ không còn bệt (0,00% so với 2,35%), nhưng Rực rỡ giờ hơi hiền ở màu đỏ. Nhiếp ảnh gia 7,5 và 7 (trước 7 và 7): tin dùng cho ảnh xem trước và bộ đăng mạng, **chưa** cho ảnh cưới giao khách, vì chưa sửa riêng màu da từng ảnh và chưa chép phần chỉnh cho vài ảnh đã chọn. Dấu "đã chỉnh" không hiện ngay, được chỉ ra ở lượt kiểm lại, đã sửa và có test.
+
 ## Chưa làm
 
-Biểu đồ sáng, làm mịn da, chỉnh riêng khuôn mặt, tự cân sáng cho hai ảnh giống nhau, gửi look bằng mã QR, so hai look cạnh nhau, tên film kèm vài chữ mô tả.
+Giữ màu áo, biểu đồ sáng và cảnh báo cháy màu, tự cân hai ảnh cho giống nhau, chép phần chỉnh cho vài ảnh đã chọn, chỉnh riêng khuôn mặt, làm mịn da, gửi look bằng mã QR, so hai look cạnh nhau, lịch sử sau khi mở lại trang, chỉnh màu da riêng từng ảnh trong cuộn, hoàn tác phần cắt, xem 100% đúng vào khuôn mặt, phím tắt để khoanh ảnh.

@@ -42,7 +42,7 @@ Bấm cuộn film cạnh dải ảnh thử để mở **kệ film**. Vuốt, lă
 ## Nhiều ảnh, khung và ngày tháng
 
 - **Nhiều ảnh:** bấm **Nhiều ảnh** hoặc chọn nhiều ảnh cùng lúc, tối đa 36. Ảnh đang mở có thể vào chung nhóm, giữ nguyên phần đã chỉnh. Đổi film hay kéo thanh chỉnh là cả cuộn đổi theo. Bấm bút để khoanh tấm ưng ý, bấm ảnh để mở riêng; khi đang xem một ảnh, bấm mũi tên hai bên, vuốt ngang, hoặc phím Page Up/Page Down để sang ảnh khác. Bấm **Lưu ảnh** rồi chọn tấm muốn lưu: ảnh đang mở, các tấm đã khoanh, cả cuộn, hoặc bấm từng ảnh nhỏ; cũng lưu được tờ ảnh cả cuộn. Ảnh gốc không bị đụng tới.
-- **Sáng riêng từng ảnh:** đang xem một ảnh trong cuộn, mở mục **Cơ bản**, chọn chỉnh riêng ảnh này. Sáng và cân bằng trắng đổi riêng được; các thanh khác vẫn đổi cả cuộn.
+- **Sáng riêng từng ảnh:** đang xem một ảnh trong cuộn, mở mục **Cơ bản**, chọn chỉnh riêng ảnh này. Sáng, cân bằng trắng, tương phản, vùng sáng và vùng tối đổi riêng được; màu, đường cong và hiệu ứng đổi cả cuộn.
 - **Mở lại cuộn đang dở:** cuộn gần nhất được chép vào bộ nhớ trình duyệt trên thiết bị (tốn chỗ bằng dung lượng ảnh). Mở lại trang thì bấm **Mở lại**. Bấm **Bỏ cuộn** để xóa bản chép. Trình duyệt, nhất là Safari, có thể tự xóa nếu lâu không mở trang; cửa sổ ẩn danh không giữ.
 - **Khung:** film 35mm, Polaroid, viền trắng; ngày chụp màu cam; dòng máy ảnh và thông số. Ngày và thông số lấy từ EXIF của ảnh. Ảnh gửi qua ứng dụng nhắn tin thường bị mất phần này.
 

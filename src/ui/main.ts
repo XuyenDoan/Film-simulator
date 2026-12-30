@@ -10,7 +10,7 @@ import { cropSize, cutPhoto, fitCrop, isWhole, turnedSize, type Crop } from '../
 import { FIRST_PICKS, GROUPS, STYLES, styleByKey, styleKey } from '../engine/styles.ts';
 import { ready, warm } from '../engine/tables.ts';
 import { $, arrows, choice, dpr, el, kids, message, toast } from './dom.ts';
-import { letGo, connect, section, slider, syncAll, syncs } from './controls.ts';
+import { letGo, connect, section, slider, syncAll, marks, syncMarks, syncs } from './controls.ts';
 import { curveEditor } from './curveui.ts';
 import { wheelEditor } from './wheelui.ts';
 import { closeCrop, editCrop } from './crop.ts';
@@ -29,17 +29,22 @@ const known = (l: Look): Look => (l.film === 'none' || filmById(l.film) || style
 /** Someone here for the first time sees the sample photo in a look, and then their own photo untouched. */
 let newcomer = !loadLook();
 let look = known(loadLook() ?? choose(neutral(), 'style:portrait-gold@1')), saved = loadSaved(), clip = loadClip();
-/** What belongs to one photo of the roll and not to the look: its light. ev in 1/100 stop. */
-interface Base { ev: number; temp: number; tint: number }
-const baseOf = (s: RollShot): Base => ({ ev: s.ev, temp: s.temp, tint: s.tint }), sameBase = (a: Base, b: Base) => a.ev === b.ev && a.temp === b.temp && a.tint === b.tint;
+/** What can belong to one photo of the roll and not to the look: its light (ev in 1/100 stop), and its tones on top of the look's. */
+interface Light { ev: number; temp: number; tint: number }
+const TONES = ['contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const; type Tone = (typeof TONES)[number];
+interface Base extends Light, Record<Tone, number> {}
+const DARK: Base = { ev: 0, temp: 0, tint: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 }, PARTS = Object.keys(DARK) as (keyof Base)[];
+const baseOf = (s: Partial<Base>): Base => { const b = { ...DARK }; for (const k of PARTS) b[k] = s[k] ?? 0; return b; }, sameBase = (a: Base, b: Base) => PARTS.every((k) => a[k] === b[k]), owns = (s: RollShot | null) => !!s && PARTS.some((k) => s[k]);
 /** A step back: a whole look, or the light one photo of the roll had, with the look if both changed at once. */
 type Step = string | { s: RollShot; base: Base; look?: string };
-const DARK: Base = { ev: 0, temp: 0, tint: 0 }, lightOf = (l: Look): Base => ({ ev: l.exposure, temp: l.temp, tint: l.tint }), relight = (l: Look, b: Base): Look => ({ ...l, exposure: b.ev, temp: b.temp, tint: b.tint });
-let rollLight: Base = DARK; // the light of the whole roll, while a photo outside it is on the stage
+const lightOf = (l: Look): Light => ({ ev: l.exposure, temp: l.temp, tint: l.tint }), relight = (l: Look, b: Light): Look => ({ ...l, exposure: b.ev, temp: b.temp, tint: b.tint });
+let rollLight: Light = DARK; // the light of the whole roll, while a photo outside it is on the stage
 let past: Step[] = [], future: Step[] = [], committed = JSON.stringify(look);
 let current: RollShot | null = null, wholeRoll = false; // the photo of the roll on the stage; do the light sliders move all of them?
 /** The look for one photo of the roll: the roll's look plus that photo's own light. */
-const lit = (l: Look, s: RollShot | null): Look => (s && (s.ev || s.temp || s.tint) ? { ...l, exposure: l.exposure + s.ev, temp: l.temp + s.temp, tint: l.tint + s.tint } : l);
+const lit = (l: Look, s: RollShot | null): Look => {
+  if (!s || !owns(s)) return l; const o = { ...l, exposure: l.exposure + s.ev, temp: l.temp + s.temp, tint: l.tint + s.tint }; for (const k of TONES) o[k] = Math.max(-100, Math.min(100, l[k] + s[k])); return o;
+};
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 let finish: Finish = { ...loadFinish(), day: today() }, frameNo = 1;
 let photo: Omit<Photo, 'bitmap'> = { name: 'anh-mau', exif: null, shot: { camera: 'Nikon Z50II', taken: today(), focal: 35, aperture: 1.7, seconds: 1 / 60, iso: 800 }, fromRaw: false }, fullW = 0, fullH = 0, band = 0;
@@ -87,7 +92,7 @@ function paint() {
   split.style.left = p.left + p.w * splitAt + 'px';
   const against = !split.hidden && before && other ? other : null, ghost = $<HTMLCanvasElement>('ghost'); ghost.hidden = !against;
   if (against) { // the look used before, drawn once and cut off at the line
-    const key = JSON.stringify([against, current?.ev, current?.temp, current?.tint, p, pw, ph, photo.name, renderer.width, turnShown]);
+    const key = JSON.stringify([against, current && baseOf(current), p, pw, ph, photo.name, renderer.width, turnShown]);
     if (key !== ghostKey) { ghostKey = key; renderer.setLook(lit(against, current), cubes, 17); renderer.draw(p.v); ghost.width = pw; ghost.height = ph; ghost.getContext('2d')!.drawImage(view, 0, 0); renderer.setLook(lit(look, current), cubes, coarse || !ready(look.film) ? 17 : 33); }
     Object.assign(ghost.style, { left: p.left + 'px', top: p.top + 'px', width: p.w + 'px', height: p.h + 'px', clipPath: `inset(0 ${100 - splitAt * 100}% 0 0)` });
   }
@@ -138,14 +143,14 @@ stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel
 stage.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zoomTo((zoom || fitZoom()) * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), p.x, p.y); }, { passive: false });
 $('fit').onclick = () => { zoom = 0; paint(); };
 $('actual').onclick = () => zoomTo(1 / dpr());
-$('compare').onclick = () => { split.hidden = !split.hidden; $('compare').setAttribute('aria-pressed', String(!split.hidden)); paint(); };
+$('compare').onclick = (e) => { split.hidden = !split.hidden; if (!split.hidden && !e.detail) split.focus({ preventScroll: true }); if (!split.hidden && look.film === 'none' && !byHand() && !owns(current) && !look.exposure && !look.temp && !look.tint) toast('Chưa có gì để so sánh. Hãy chọn một màu trước.'); $('compare').setAttribute('aria-pressed', String(!split.hidden)); paint(); };
 $('splitWith').onclick = () => { if (!other) return toast('Hãy dùng thêm một look khác, rồi bấm lại để so hai look.'); before = !before; paint(); };
 const moveSplit = (v: number) => { splitAt = Math.max(0, Math.min(1, v)); split.setAttribute('aria-valuenow', String(Math.round(splitAt * 100))); paint(); };
 split.addEventListener('pointerdown', (e) => split.setPointerCapture(e.pointerId));
 split.addEventListener('pointermove', (e) => { if (split.hasPointerCapture(e.pointerId)) { const p = place(); moveSplit((local(e).x - p.left) / p.w); } });
 split.addEventListener('keydown', (e) => { const d = { ArrowLeft: -0.02, ArrowRight: 0.02 }[e.key]; if (d) { e.preventDefault(); moveSplit(splitAt + d); } });
 /** Hold to look at the untouched photo, or tap to keep it on until the next tap. */
-const showOriginal = (on: boolean) => { if (on) flush(); /* a change saved later would end it at once */ if (original !== on) { original = on; $('hold').setAttribute('aria-pressed', String(on)); $('untouched').hidden = !on; if (on) $('toast').classList.remove('show'); /* it would lie on the label */ $('toOriginal').hidden = JSON.stringify(sanitize(look)) === JSON.stringify(neutral()) && !(current && (current.ev || current.temp || current.tint)); paint(); } };
+const showOriginal = (on: boolean) => { if (on) flush(); /* a change saved later would end it at once */ if (original !== on) { original = on; $('hold').setAttribute('aria-pressed', String(on)); $('untouched').hidden = !on; if (on) $('toast').classList.remove('show'); /* it would lie on the label */ $('toOriginal').hidden = JSON.stringify(sanitize(look)) === JSON.stringify(neutral()) && !owns(current); paint(); } };
 $('toOriginal').onclick = () => { showOriginal(false); resetAll(); };
 const hold = $('hold'); let held = 0, was = false;
 hold.addEventListener('pointerdown', (e) => { hold.setPointerCapture(e.pointerId); held = e.timeStamp; was = original; showOriginal(true); });
@@ -191,7 +196,7 @@ function commit() {
   if (own) { current!.was = baseOf(current!); syncEv(current!); } if (own || changed) $('toast').querySelector('button')?.parentElement!.classList.remove('show'); /* its button would take back this step, not the one it names */ if (changed) { if (JSON.parse(committed).film === look.film) told = false; committed = now; storeLook(look); keepDraftState(); } if (current) keepRoll(); drawHistory();
 }
 /** The stage goes from the roll to a photo of its own or back: the colour comes along, the light belongs to where it was set. */
-function enter(light: Base) {
+function enter(light: Light) {
   const move = (t: string) => JSON.stringify(relight(JSON.parse(t) as Look, light)), all = (steps: Step[]) => steps.map((q): Step => (typeof q === 'string' ? move(q) : q.look ? { ...q, look: move(q.look) } : q)).filter((q, i, a) => typeof q !== 'string' || q !== (a[i + 1] ?? move(committed)));
   past = all(past); future = all(future); look = relight(look, light); committed = JSON.stringify(look); storeLook(look); syncHistory();
 }
@@ -201,7 +206,7 @@ function travel(from: Step[], to: Step[]) {
   let s = from.pop(); while (s && typeof s !== 'string' && s.s !== current && !roll.includes(s.s)) s = from.pop(); // that photo is no longer here
   if (!s) return syncHistory(); if (typeof s === 'string') { to.push(committed); return restore(s); }
   const t = s.s; to.push({ s: t, base: baseOf(t), ...(s.look && { look: committed }) }); Object.assign(t, s.base); t.was = { ...s.base }; keepRoll(); if (s.look) restore(s.look); syncAll(); refresh(); syncHistory(); syncEv(t);
-  if (t !== current || !$('roll').hidden) toast(`Ánh sáng riêng của ảnh ${roll.indexOf(t) + 1}: ${evText(t.ev)}`);
+  if (t !== current || !$('roll').hidden) toast(`Đã đổi phần chỉnh riêng của ảnh ${roll.indexOf(t) + 1}.`);
 }
 const undo = () => { finishAll(); $('toast').querySelector('button')?.parentElement!.classList.remove('show'); travel(past, future); }, redo = () => { finishAll(); travel(future, past); }; // finishing may start a new list of steps, so it comes first
 /** Steps that set the light of a photo no longer in the roll: only the look they changed is left. */
@@ -221,7 +226,8 @@ let told = false; // said once, until something is changed by hand again
 const bare = () => { setLook(relight({ ...choose(neutral(), look.film), strength: look.strength }, lightOf(look))); toast('Đã bỏ chỉnh tay, giữ look và ánh sáng.'); };
 
 // ---------------------------------------------------------------- controls
-connect({ live: () => refresh(true), done: () => { told = false; commit(); refresh(); }, soon: () => { clearTimeout(soon); soon = window.setTimeout(() => { soon = 0; commit(); refresh(); }, 800); } });
+connect({ live: () => refresh(true), done: () => { told = false; commit(); syncMarks(); refresh(); }, soon: () => { clearTimeout(soon); syncMarks(); soon = window.setTimeout(() => { soon = 0; commit(); refresh(); }, 800); } });
+marks.push(() => kids($('bands') ?? el('div')).forEach((n, i) => n.classList.toggle('touched', look.mixer[i].some(Boolean))));
 const follows = (k: Slider): k is Slider & Follow => (FOLLOW as readonly string[]).includes(k);
 /** What a slider goes back to: nothing, or what the look brings. */
 const baseValue = (k: Slider) => (follows(k) ? followed(look.film)[k] : k === 'grain' ? withGrain(look, 'film').grain : neutral()[k]);
@@ -233,43 +239,44 @@ const plain = (k: Slider, more: { show?: (v: number) => string; read?: (v: numbe
 const percent = { show: (v: number) => v + '%', step: 2 }, evText = (v: number) => (v > 0 ? '+' : '') + (v / 100).toFixed(2).replace('.', ','), differs = (...ks: Slider[]) => () => ks.some((k) => look[k] !== baseValue(k));
 const hint = (text: string) => el('p', { className: 'hint', textContent: text }), button = (text: string, act: () => void, id = '') => el('button', { textContent: text, onclick: act, id });
 
-const trait = el('p', { className: 'hint', id: 'trait' }), about = button('Giới thiệu', () => showInfo(look.film), 'about');
-section('look', 'Look', () => look.film !== 'none' && look.strength !== 100, plain('strength', percent), el('div', { className: 'traitRow' }, trait, about));
+const trait = el('p', { className: 'hint', id: 'trait' }), about = button('Về màu này', () => showInfo(look.film), 'about');
+section('look', 'Look', () => look.film !== 'none' && look.strength !== 100, plain('strength', percent), el('div', { className: 'traitRow' }, trait, about), button('Lưu thành look của tôi', () => { showTab('more'); const s = nameBox.closest('section')!; if (s.classList.contains('shut')) s.querySelector<HTMLElement>('.fold')!.click(); s.scrollIntoView({ block: 'start' }); nameBox.focus({ preventScroll: true }); }, 'toKeep'));
 syncs.push(() => { const s = styleByKey(look.film), f = filmById(look.film), off = look.film === 'none'; $<HTMLInputElement>('strength').disabled = off; $('strength').closest('.row')!.classList.toggle('off', off); trait.textContent = off ? 'Ảnh đang giữ màu gốc. Chọn một ô để thử màu.' : s ? `${s.trait}. Hợp với: ${s.suits.toLowerCase()}.` : f ? `${KIND[f.shelf]}, ISO ${f.iso}.${look.grain ? ' Độ đậm chỉ đổi màu; hạt chỉnh ở Hiệu ứng.' : ''}` : 'LUT bạn đã nhập.'; about.hidden = off; });
 const KIND: Record<Shelf, string> = { negative: 'Film âm bản màu', slide: 'Film dương bản màu', bw: 'Film đen trắng' };
 
 /** Light belongs to one photo; in a roll it can also be moved for all of them. */
-const light = (k: 'exposure' | 'temp' | 'tint', b: 'ev' | 'temp' | 'tint', more: object) => slider({ id: k, label: LABELS[k]!, min: RANGES[k][0], max: RANGES[k][1], step: 2, get: () => (current && !wholeRoll ? current[b] : look[k]), base: () => 0, set: (v) => { if (current && !wholeRoll) { current[b] = v; syncEv(current); } else look = { ...look, [k]: v }; }, ...more });
-const scope = choice('Áp dụng cho', [['one', 'Ảnh này'], ['all', 'Cả cuộn']], () => (wholeRoll ? 'all' : 'one'), (v) => { wholeRoll = v === 'all'; syncAll(); }); scope.box.id = 'scope'; scope.box.classList.add('two');
-syncs.push(() => { scope.box.hidden = !current; scope.sync(); });
+const light = (k: 'exposure' | 'temp' | 'tint' | Tone, b: keyof Base, more: object) => slider({ id: k, label: LABELS[k]!, min: RANGES[k][0], max: RANGES[k][1], step: 2, get: () => (current && !wholeRoll ? current[b] : look[k]), base: () => 0, set: (v) => { if (current && !wholeRoll) { current[b] = v; syncEv(current); } else look = { ...look, [k]: v }; }, ...more });
+const scopes = ['scope', 'toneScope'].map((id) => { const s = choice('Áp dụng cho', [['one', 'Ảnh này'], ['all', 'Cả cuộn']], () => (wholeRoll ? 'all' : 'one'), (v) => { wholeRoll = v === 'all'; syncAll(); }); s.box.id = id; s.box.classList.add('two'); syncs.push(() => { s.box.hidden = !current; s.sync(); }); return s.box; });
+/** Said wherever a slider has no switch between this photo and the whole roll. */
+const whole = () => { const p = el('p', { className: 'whole' }); syncs.push(() => { p.hidden = !current; p.textContent = `Phần này đổi cả ${roll.length} ảnh trong cuộn.`; }); return p; };
 const wbBox = el('input', { type: 'checkbox', id: 'filmWb' }); wbBox.onchange = () => { look = { ...look, filmWb: wbBox.checked }; commit(); refresh(); };
 const wbRow = el('label', { className: 'check' }, wbBox, 'Dùng cân bằng trắng của film'); syncs.push(() => { wbBox.checked = look.filmWb; const w = filmById(look.film)?.wb; wbRow.hidden = !w || !(w.temp || w.tint); });
-section('basic', 'Cơ bản', () => differs('exposure', 'temp', 'tint', 'skin', 'skinHue', 'skinLight', 'skinEven')() || !!(current && (current.ev || current.temp || current.tint)), hint('Sửa ảnh trước, áp màu sau.'), scope.box,
+section('basic', 'Cơ bản', () => differs('exposure', 'temp', 'tint', 'skin', 'skinHue', 'skinLight', 'skinEven')() || owns(current), hint('Sửa ảnh trước, áp màu sau.'), scopes[0],
   light('exposure', 'ev', { show: evText, read: (v: number) => v * 100, step: 5 }), light('temp', 'temp', { track: 'linear-gradient(90deg,#4a7fd0,#8f8f8f,#e0982f)' }), light('tint', 'tint', { track: 'linear-gradient(90deg,#4b9b4b,#8f8f8f,#c659a5)' }),
-  el('div', { className: 'buttons' }, button('Lấy chỗ trắng làm chuẩn', startPick, 'pickWhite')), wbRow, el('h3', { textContent: 'Màu da' }), plain('skin', percent), plain('skinHue', { track: 'linear-gradient(90deg,#d98a86,#c9a184,#d9b45e)', step: 5 }), plain('skinLight', { step: 5 }), plain('skinEven', percent), hint('Giữ màu da: kéo da về màu thật của ảnh. Đều màu da: gỡ chỗ da ám vàng, ám lục. Vật có màu giống da, như gỗ hay tường kem, cũng đổi theo.'));
+  el('div', { className: 'buttons' }, button('Lấy chỗ trắng làm chuẩn', startPick, 'pickWhite')), wbRow, el('h3', { textContent: 'Màu da' }), whole(), plain('skin', percent), plain('skinHue', { track: 'linear-gradient(90deg,#d98a86,#c9a184,#d9b45e)', step: 5 }), plain('skinLight', { step: 5 }), plain('skinEven', percent), hint('Giữ màu da: kéo da về màu thật của ảnh. Đều màu da: gỡ chỗ da ám vàng, ám lục. Vật có màu giống da, như gỗ hay tường kem, cũng đổi theo.'));
 
 const openCurve = button('Đường cong…', () => focusOn('curve'), 'openCurve'), openWheels = button('Bánh xe màu…', () => focusOn('wheels'), 'openWheels'); openCurve.className = openWheels.className = 'phoneOnly';
 const TONE: Slider[] = ['contrast', 'highlights', 'shadows', 'whites', 'blacks', 'fade', 'white'], bent = () => Object.values(look.curves).some((p) => !isStraight(p)), wheeled = () => look.wheels.some((w) => w[1] || w[2]);
 const toLight = el('div', { className: 'phoneOnly' }, button('Sáng cả ảnh: ở Cơ bản', () => showTab('basic'), 'toLight'));
-section('light', 'Sáng tối', () => differs(...TONE)() || (narrow() && bent()), toLight, ...TONE.map((k) => plain(k, { step: 2 })).flatMap((r, i) => (i === 3 ? [openCurve, r] : [r])));
+section('light', 'Sáng tối', () => differs(...TONE)() || (narrow() && bent()) || owns(current), toLight, scopes[1], ...TONE.map((k) => ((TONES as readonly string[]).includes(k) ? light(k as Tone, k as Tone, {}) : plain(k, { step: 2 }))).flatMap((r, i) => (i === 3 ? [openCurve, r] : [r])));
 const curve = curveEditor({ get: () => look.curves, set: (c) => { look = { ...look, curves: c }; }, live: () => refresh(true), done: () => { commit(); syncAll(); refresh(); }, soon: () => { clearTimeout(soon); soon = window.setTimeout(() => { soon = 0; commit(); syncAll(); refresh(); }, 800); }, behind: () => { const f = fullFn(lit(look, current), cubes); return (v) => f([v, v, v]); } });
-section('curve', 'Đường cong', bent, ...curve.nodes);
+section('curve', 'Đường cong', bent, whole(), ...curve.nodes);
 const bands = el('div', { id: 'bands' }); bands.setAttribute('role', 'radiogroup'); bands.setAttribute('aria-label', 'Dải màu cần chỉnh');
 BANDS.forEach((b, i) => { const n = el('button', { title: b.name, onclick: () => { band = i; syncAll(); } }); n.style.setProperty('--c', b.css); n.setAttribute('role', 'radio'); n.setAttribute('aria-label', b.name); bands.append(n); }); arrows(bands);
 const bandHint = el('p', { className: 'hint' });
 syncs.push(() => { kids(bands).forEach((n, i) => { n.setAttribute('aria-checked', String(i === band)); n.classList.toggle('touched', look.mixer[i].some(Boolean)); }); bandHint.textContent = `Đang chỉnh dải màu: ${BANDS[band].name.toLowerCase()}`; });
 const mix = (k: 0 | 1 | 2, id: string, label: string) => slider({ id, label, min: -100, max: 100, step: 2, get: () => look.mixer[band][k], set: (v) => { const m = look.mixer.map((x) => [...x]) as Look['mixer']; m[band][k] = v; look = { ...look, mixer: m }; }, base: () => 0 });
 /** A coloured filter before the lens, for black and white: how light each band of colour turns out. */
-const LENSES: [string, string, number[]][] = [['none', 'Không', [0, 0, 0, 0, 0, 0, 0, 0]], ['yellow', 'Vàng', [15, 20, 25, 5, -15, -30, -10, 5]], ['orange', 'Cam', [40, 35, 25, -10, -40, -50, -15, 10]], ['red', 'Đỏ', [70, 45, 25, -30, -60, -75, -20, 20]], ['green', 'Lục', [-35, -10, 15, 35, 10, -15, -20, -30]]];
+const LENSES: [string, string, number[]][] = [['none', 'Không', [0, 0, 0, 0, 0, 0, 0, 0]], ['yellow', 'Vàng', [25, 30, 30, 5, -25, -45, -15, 5]], ['orange', 'Cam', [60, 50, 30, -15, -60, -75, -20, 10]], ['red', 'Đỏ', [100, 60, 25, -50, -90, -100, -30, 20]], ['green', 'Lục', [-60, -15, 20, 60, 20, -40, -45, -55]]];
 const lensRow = choice('Kính lọc màu', LENSES.map(([id, t]) => [id, t] as const), () => LENSES.find(([, , v]) => v.every((x, i) => look.mixer[i][2] === x))?.[0] ?? '', (id) => { const v = LENSES.find(([k]) => k === id)![2]; setLook({ ...look, mixer: look.mixer.map((m, i) => [m[0], m[1], v[i]] as [number, number, number]) }); });
 const lens = el('div', { id: 'lens' }, el('h3', { textContent: 'Kính lọc cho đen trắng' }), lensRow.box); syncs.push(() => { lens.hidden = !isMono(look); lensRow.sync(); });
-section('colour', 'Màu', () => differs('saturation', 'vibrance')() || look.mixer.some((m) => m.some(Boolean)) || (narrow() && wheeled()), plain('saturation', { step: 2 }), plain('vibrance', { step: 2 }), lens, openWheels, bands, bandHint, mix(0, 'mixHue', 'Đổi sắc'), mix(1, 'mixSat', 'Độ rực của dải'), mix(2, 'mixLight', 'Độ sáng của dải'));
-section('wheels', 'Bánh xe màu', wheeled, ...wheelEditor({ get: () => look.wheels, set: (w) => { look = { ...look, wheels: w }; }, balance: () => look.balance, setBalance: (v) => { look = { ...look, balance: v }; }, live: () => refresh(true), done: () => { commit(); syncAll(); refresh(); } }));
+section('colour', 'Màu', () => differs('saturation', 'vibrance')() || look.mixer.some((m) => m.some(Boolean)) || (narrow() && wheeled()), whole(), plain('saturation', { step: 2 }), plain('vibrance', { step: 2 }), lens, openWheels, bands, bandHint, mix(0, 'mixHue', 'Đổi sắc'), mix(1, 'mixSat', 'Độ rực của dải'), mix(2, 'mixLight', 'Độ sáng của dải'));
+section('wheels', 'Bánh xe màu', wheeled, whole(), ...wheelEditor({ get: () => look.wheels, set: (w) => { look = { ...look, wheels: w }; }, balance: () => look.balance, setBalance: (v) => { look = { ...look, balance: v }; }, live: () => refresh(true), done: () => { commit(); syncAll(); refresh(); } }));
 
 const grains = choice('Hạt', [['film', 'Theo look'], ['soft', 'Nhẹ'], ['strong', 'Mạnh'], ['off', 'Tắt']], () => look.grainMode, (id) => setLook(withGrain(look, id as GrainMode))); grains.box.id = 'grains'; grains.box.classList.add('four'); syncs.push(grains.sync);
 const grainRow = slider({ id: 'grain', label: LABELS.grain!, min: 0, max: 100, get: () => look.grain, set: (v) => { look = { ...look, grain: v, grainMode: grainModeOf(look.film, v) }; grains.sync(); }, reset: () => { look = withGrain(look, 'film'); grains.sync(); }, base: () => baseValue('grain'), ...percent });
 const GRAIN: Slider[] = ['grainSize', 'grainRough', 'grainColour', 'grainLow', 'grainMid', 'grainHigh'], resetGrain = () => { const n = neutral(), l = { ...look, own: look.own.filter((k) => k !== 'grainSize') }; for (const k of GRAIN) l[k] = follows(k) ? followed(look.film)[k] : n[k]; l.seed = n.seed; setLook(withGrain(l, 'film')); };
-section('effects', 'Hạt và hiệu ứng', () => look.grainMode !== 'film' || differs(...GRAIN, 'halation', 'halationSize', 'bloom', 'sharpen', 'clarity', 'vignette')(), grains.box, grainRow, ...GRAIN.map((k) => plain(k, RANGES[k][0] < 0 ? { step: 5 } : percent)),
+section('effects', 'Hạt và hiệu ứng', () => look.grainMode !== 'film' || differs(...GRAIN, 'halation', 'halationSize', 'bloom', 'sharpen', 'clarity', 'vignette')(), whole(), grains.box, grainRow, ...GRAIN.map((k) => plain(k, RANGES[k][0] < 0 ? { step: 5 } : percent)),
   el('div', { className: 'buttons' }, button('Hạt khác', () => setLook({ ...look, seed: (look.seed + 1 + Math.floor(Math.random() * 9000)) % 10000 }), 'newGrain'), button('Đặt lại hạt', resetGrain, 'resetGrain')), hint('Bấm hai lần vào ảnh để xem 100%. Khi thu nhỏ, hạt mịn hòa vào nhau nên nhẹ hơn.'),
   el('h3', { textContent: 'Ánh sáng tỏa' }), plain('halation', percent), plain('halationSize', percent), plain('bloom', percent), el('h3', { textContent: 'Chi tiết và rìa ảnh' }), plain('sharpen', percent), plain('clarity', { step: 5 }), plain('vignette', percent));
 
@@ -329,6 +336,7 @@ section('more', 'Look của tôi', () => false, el('div', { className: 'saveName
 section('more', 'File', () => false, el('div', { className: 'buttons' }, button('Mở file look, LUT, dự án', () => lookFile.click(), 'openLook'), button('Lưu dự án', () => void working('saveProject', () => saveJson({ look, crop, finish, photo: photo.name, ...ownCube() }, photo.name + '-du-an')), 'saveProject'), button('Lưu file look', () => void working('saveLook', () => saveJson({ look, ...ownCube() }, fileTag(look.film))), 'saveLook'), button('Lưu LUT .cube', () => void working('saveCube', () => saveFile(new Blob([writeCube(bakeFull(look, 33, cubes), fileTag(look.film))], { type: 'text/plain' }), fileTag(look.film) + '.cube')), 'saveCube')), lookFile,
   hint('Dự án giữ màu, khung, phần cắt và tên file ảnh, không giữ ảnh. LUT là file bảng màu (.cube) dùng được ở ứng dụng khác. LUT chỉ giữ màu: không có hạt, quầng sáng, nét hay tối góc. LUT mở vào cần là loại cho ảnh thường (không phải loại cho video quay log).'));
 section('more', 'Xem ảnh', () => false, el('div', { className: 'buttons' }, button('Vừa khung', () => $('fit').click()), button('100%', () => $('actual').click()))).classList.add('phoneOnly');
+section('more', 'Phím tắt', () => false, hint('Mũi tên trái, phải: đổi look, hoặc đổi ảnh khi đang xem một ảnh trong cuộn. Page Up, Page Down: đổi ảnh. Ctrl+Z, Ctrl+Y: hoàn tác, làm lại. Ctrl+O: mở ảnh. Ctrl+S: lưu ảnh. Ctrl+C, Ctrl+V: chép, dán màu. Esc: tắt so sánh. Dán màu cũng được bằng hai nút ở trên.')).classList.add('wideOnly');
 const ownCube = () => { const c = cubeList.find((q) => q.id === look.film); return c ? { cube: packCube(c) } : {}; }, saveJson = (o: object, name: string) => saveFile(new Blob([JSON.stringify({ app: 'film-look-lab', version: 2, ...o })], { type: 'application/json' }), name + '.json');
 
 // ---------------------------------------------------------------- tabs, and the close-up editors on a phone
@@ -385,9 +393,9 @@ function showChosen() {
 syncs.push(() => { syncFrames(); showChosen(); });
 
 function showInfo(id: string) {
-  const s = styleByKey(id), f = filmById(id), rows: [string, string][] = s ? [['Dấu hiệu', s.trait], ['Hợp với', s.suits], ['Không hợp với', s.avoid], ['Lấy cảm hứng từ', s.inspired], ['Nhóm', GROUPS.find(([g]) => g === s.group)![1]]] : f ? [['Loại', KIND[f.shelf]], ['Độ nhạy', 'ISO ' + f.iso]] : [];
+  const s = styleByKey(id), f = filmById(id), rows: [string, string][] = s ? [['Đặc điểm', s.trait], ['Hợp với', s.suits], ['Không hợp với', s.avoid], ['Lấy cảm hứng từ', s.inspired], ['Nhóm', GROUPS.find(([g]) => g === s.group)![1]]] : f ? [['Loại', KIND[f.shelf]], ['Độ nhạy', 'ISO ' + f.iso]] : [];
   $('infoTitle').textContent = nameOf(id, cubeList); $('infoList').replaceChildren(...rows.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
-  $('infoNote').textContent = s ? 'Màu do ứng dụng tự pha theo cảm hứng, không đo từ cuộn film thật và không phải giả lập chính thức của hãng nào.' : f ? 'Đường màu lấy từ bộ dữ liệu t3mujinpack, dựng lại từ film thật. Hạt, cân bằng trắng và quầng sáng do ứng dụng tự đặt. Không phải sản phẩm chính thức của hãng film nào.' : 'LUT bạn đã nhập. Ứng dụng không biết LUT này được làm thế nào.'; $<HTMLDialogElement>('infoBox').showModal();
+  $('infoNote').textContent = s ? 'Màu do ứng dụng tự pha theo cảm hứng, không đo từ cuộn film thật và không phải giả lập chính thức của hãng nào.' : f ? 'Đường màu lấy từ bộ dữ liệu mở t3mujinpack, mô phỏng film cùng tên. Chưa ai đối chiếu với ảnh quét từ film thật, nên màu có thể khác cuộn film bạn biết. Hạt, cân bằng trắng và quầng sáng do ứng dụng tự đặt. Không phải sản phẩm chính thức của hãng film nào.' : 'LUT bạn đã nhập. Ứng dụng không biết LUT này được làm thế nào.'; $<HTMLDialogElement>('infoBox').showModal();
 }
 $('infoClose').onclick = () => $<HTMLDialogElement>('infoBox').close();
 
@@ -395,13 +403,13 @@ $('infoClose').onclick = () => $<HTMLDialogElement>('infoBox').close();
 const allBox = $<HTMLDialogElement>('allBox'), search = $<HTMLInputElement>('search');
 const tiles = new Map<string, HTMLCanvasElement>(), FILM_GROUPS = ['negative', 'slide', 'bw', 'cube'];
 /** Copy a small picture onto the page of all looks; done again when it is printed while that page is open. */
-function drawTile(id: string) { const c = tiles.get(id), from = frames.get(id)?.querySelector('canvas'); if (!c || !from) return; const k = Math.max(204 / from.width, 136 / from.height); c.getContext('2d')!.drawImage(from, (204 - from.width * k) / 2, (136 - from.height * k) / 2, from.width * k, from.height * k); }
+function drawTile(id: string) { const c = tiles.get(id), from = frames.get(id)?.querySelector('canvas'); if (!c || !from) return; const k = Math.max(204 / from.width, 136 / from.height); c.getContext('2d')!.drawImage(from, (204 - from.width * k) / 2, (136 - from.height * k) * 0.22, from.width * k, from.height * k); }
 function drawAll() {
   tiles.clear();
   const words = plainText(search.value).split(/\s+/).filter(Boolean), hit = list.filter((e) => e.group !== 'none' && words.every((w) => e.words.includes(w))), groups: [string, string][] = [['mine', 'Của tôi'], ...GROUPS, ['cube', 'LUT của tôi'], ['negative', 'Film âm bản màu'], ['slide', 'Film dương bản'], ['bw', 'Film đen trắng']]; if (mode === 'film') groups.sort(([a], [b]) => +!FILM_GROUPS.includes(a) - +!FILM_GROUPS.includes(b));
   $('allList').replaceChildren(...(hit.length ? groups.flatMap(([g, t]) => { const of = hit.filter((e) => e.group === g); if (!of.length) return []; return [el('h3', { textContent: t }), el('div', { className: 'grid' }, ...of.map((e) => { const c = el('canvas', { width: 204, height: 136 }); tiles.set(e.id, c); drawTile(e.id); const b = el('button', { onclick: () => { allBox.close(); if (!onShelf(e, mode, shelves[mode], favs, recent)) { const m: Mode = filmById(e.id) || e.group === 'cube' ? 'film' : 'look'; shelves[m] = m === 'film' ? 'all' : e.group; setMode(m); } chooseFilm(e.id); } }, c, el('span', { textContent: filmById(e.id) ? `${e.side} ${e.name}` : e.name })); b.setAttribute('aria-pressed', String(e.id === look.film)); return b; }))]; }) : [el('p', { className: 'hint', textContent: `Không thấy "${search.value.trim()}". Thử tên vùng, tên film hoặc cảnh chụp, ví dụ: Hàn, Portra, đêm.` })]));
 }
-search.oninput = drawAll; $('toAll').onclick = () => { search.value = ''; drawAll(); allBox.showModal(); if (matchMedia('(pointer:coarse)').matches) $('allClose').focus(); }; $('allClose').onclick = () => allBox.close();
+search.oninput = () => { drawAll(); $('allList').scrollTop = allBox.scrollTop = 0; }; $('toAll').onclick = () => { search.value = ''; drawAll(); allBox.showModal(); if (matchMedia('(pointer:coarse)').matches) $('allClose').focus(); }; $('allClose').onclick = () => allBox.close();
 
 // The canister beside the strip is the film in use, and the way to the shelf.
 const rollOf = (id: string): Roll => { const f = filmById(id), c = cubeList.find((q) => q.id === id), s = styleByKey(id); return f ? { id, brand: f.brand, name: f.name, group: f.shelf, iso: f.iso } : c ? { id, brand: '', name: c.title, group: 'cube', iso: 0 } : { id: 'none', brand: '', name: s ? s.name : 'Không dùng film', group: 'none', iso: 0 }; };
@@ -528,7 +536,7 @@ const leaving = () => { if (!picking) commit(); if (draftTimer) writeDraft(); if
 addEventListener('pagehide', leaving); document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); });
 
 // ---------------------------------------------------------------- the roll
-interface RollShot { /** its key on this device */ id: string; /** the light of this photo only; was: before a slider moved */ ev: number; temp: number; tint: number; was: Base; label: HTMLElement; file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; /** the crop the small copy on this device was made with */ kept: Crop | null; canvas: HTMLCanvasElement }
+interface RollShot extends Base { /** its key on this device */ id: string; /** its light and tones before a slider moved */ was: Base; label: HTMLElement; file: File; small: ImageBitmap | HTMLCanvasElement; shot: Shot | null; marked: boolean; crop: Crop | null; /** the crop the small copy on this device was made with */ kept: Crop | null; canvas: HTMLCanvasElement }
 const ROLL = 36; const rollBox = $<HTMLDialogElement>('rollBox'), picks = new Map<RollShot, HTMLButtonElement>(); let roll: RollShot[] = [], rollTurn = 0, rollRun = 0, darkroom: Renderer | null = null;
 /** A renderer of its own, so the photo on the stage stays put; a new one if the browser took the last one's graphics away. */
 let printer: Renderer | null = null; // and one for saving, which nothing else touches: a sheet redrawn meanwhile would end up in the file
@@ -547,8 +555,8 @@ function syncSteps() {
 $('prev').onclick = () => void stepRoll(-1); $('next').onclick = () => void stepRoll(1);
 function showRoll(on: boolean) { $('roll').hidden = !on; for (const id of ['compare', 'hold', 'toCrop', 'fit', 'actual']) $<HTMLButtonElement>(id).disabled = on; syncSteps(); if (on) { drawRoll(); printRoll(); } }
 let shotNo = 0;
-const newShot = (o: Pick<RollShot, 'file' | 'small' | 'shot'> & Partial<RollShot>): RollShot => ({ id: `${Date.now().toString(36)}-${shotNo++}`, ev: 0, temp: 0, tint: 0, was: { ev: 0, temp: 0, tint: 0 }, label: el('i'), marked: false, crop: null, kept: o.crop ?? null, canvas: el('canvas'), ...o });
-const syncEv = (s: RollShot) => { s.label.textContent = s.ev ? evText(s.ev) : ''; };
+const newShot = (o: Pick<RollShot, 'file' | 'small' | 'shot'> & Partial<RollShot>): RollShot => ({ id: `${Date.now().toString(36)}-${shotNo++}`, ...DARK, was: DARK, label: el('i'), marked: false, crop: null, kept: o.crop ?? null, canvas: el('canvas'), ...o });
+const syncEv = (s: RollShot) => { s.label.textContent = (s.ev ? evText(s.ev) : '') + (PARTS.some((k) => k !== 'ev' && s[k]) ? ' •' : ''); };
 
 // The roll is also written to this device, one photo after another behind the scenes, so closing the page does not lose it.
 const stored = new Set<string>(); let writing: Promise<unknown> = Promise.resolve(), keeping = true, unkept = '', /** when the roll itself last changed, not a photo opened beside it */ rollAt = 0;
@@ -569,7 +577,7 @@ function forgetRoll(of?: Meta) { $('again').hidden = $('rollAgain').hidden = tru
 /** Put back the roll left on this device. */
 async function reopenRoll(m: Meta) {
   const turn = ++rollTurn; $('again').hidden = $('rollAgain').hidden = true; toast('Đang mở lại cuộn film…', 60000); const back: RollShot[] = [];
-  for (const { id, marked, crop, ev, temp = 0, tint = 0 } of m.shots) try { const k = await keptShot(id); if (k) back.push(newShot({ id, marked, crop, ev, temp, tint, was: { ev, temp, tint }, file: k.file, shot: k.shot, small: await createImageBitmap(k.small) })); } catch { /* counted below */ }
+  for (const { id, marked, crop, ...own } of m.shots) try { const k = await keptShot(id); if (k) back.push(newShot({ id, marked, crop, ...baseOf(own), was: baseOf(own), file: k.file, shot: k.shot, small: await createImageBitmap(k.small) })); } catch { /* counted below */ }
   if (turn !== rollTurn) return; if (!back.length) { forgetRoll(m); return toast('Trình duyệt đã xóa cuộn này. Ảnh gốc trên máy vẫn còn nguyên.', 9000); }
   finishAll(); claim(); keeping = true; roll = back; current = null; dropSteps(); rollLight = m.light ?? lightOf(look); newcomer = false; stored.clear(); for (const s of back) { stored.add(s.id); syncEv(s); }
   const at = Math.max(0, back.findIndex((s) => s.id === m.shots[m.open]?.id)); await open(back[at].file, at + 1, back[at]); if (turn !== rollTurn) return; showRoll(true);
@@ -605,7 +613,7 @@ async function readRoll(files: File[], add: boolean, lead: File | null) {
   const shape = lead && single === lead ? crop : null, asCut = shape && fresh.some((s) => s.file === lead) ? await openPhoto(lead!).then(async ({ bitmap }) => fitDevice(cut(await fitDevice(bitmap), shape), 640)).catch(() => null) : null; if (turn !== rollTurn) return;
   if (!add || lead) finishAll(); const mine = lead && single === lead ? lightOf(look) : null;
   if (!add) { current = null; rollLight = DARK; if (newcomer) { look = neutral(); committed = JSON.stringify(look); newcomer = false; } } // a new roll starts in its own light
-  const first = (lead && fresh.find((s) => s.file === lead)) || fresh[0]; if (mine && first.file === lead) { const b = { ev: mine.ev - rollLight.ev, temp: mine.temp - rollLight.temp, tint: mine.tint - rollLight.tint }; Object.assign(first, b, { was: { ...b } }, asCut && { small: asCut, crop: shape, kept: shape }); syncEv(first); }
+  const first = (lead && fresh.find((s) => s.file === lead)) || fresh[0]; if (mine && first.file === lead) { const b = { ...DARK, ev: mine.ev - rollLight.ev, temp: mine.temp - rollLight.temp, tint: mine.tint - rollLight.tint }; Object.assign(first, b, { was: { ...b } }, asCut && { small: asCut, crop: shape, kept: shape }); syncEv(first); }
   roll = add ? [...roll, ...fresh] : fresh; dropSteps();
   if (roll.every((s) => s.shot?.taken)) roll.sort((a, b) => a.shot!.taken.localeCompare(b.shot!.taken)); // the order they were taken
   for (const s of fresh) keepShot(s);
@@ -643,7 +651,7 @@ $('rollPick').onclick = $('rollAdd').onclick = () => { joining = null; $('rollFi
 let joining: File | null = null; $('rollJoin').onclick = () => { if (reading) return toast('Đang nhập ảnh. Xong rồi hãy bấm lại.'); if (single) void loadRoll([], true, single); }; $('rollWith').onclick = () => { joining = single; $('rollFiles').click(); };
 $('rollClear').onclick = () => {
   const old = roll, mine = current; finishAll(); roll = []; rollRun++; forgetRoll(); rollLight = DARK; dropSteps();
-  if (mine) { const light = lightOf(lit(look, mine)); current = null; wholeRoll = false; single = mine.file; enter(light); startDraft(mine.file); syncAll(); refresh(); } // the photo on the stage goes on as a photo of its own
+  if (mine) { const all = lit(look, mine), light = lightOf(all); look = relight(all, lightOf(look)); current = null; wholeRoll = false; single = mine.file; enter(light); startDraft(mine.file); syncAll(); refresh(); } // the photo on the stage goes on as a photo of its own
   showRoll(false); toast(`Đã bỏ cuộn ${old.length} ảnh. Ảnh gốc trên máy vẫn còn nguyên.`); };
 
 // ---------------------------------------------------------------- saving
@@ -724,7 +732,7 @@ $('pickOpen').onclick = () => pickOnly((s) => s === current); $('pickMarked').on
 const chosen = () => roll.map((s, i) => ({ s, i })).filter(({ s }) => picks.get(s)?.getAttribute('aria-pressed') === 'true');
 function rollReady() { const n = chosen().length; saveRoll.textContent = share.length ? `Chia sẻ ${share.length} ảnh` : n ? `Lưu ${n} ảnh` : 'Chưa chọn ảnh'; saveRoll.disabled = !n && !share.length; rollOptions.disabled = false; $('closeRoll').textContent = 'Đóng'; }
 const repick = () => { share = []; rest = []; rollReady(); };
-$('rollSize').onchange = $('rollFormat').onchange = $('rollPlace').onchange = repick; $('rollInfo').onchange = () => { choiceNow.noInfo = $<HTMLInputElement>('rollInfo').checked; storeSaveChoice(choiceNow); repick(); };
+$('rollSize').onchange = $('rollFormat').onchange = $('rollPlace').onchange = $('rollInfo').onchange = () => { Object.assign(choiceNow, { type: $<HTMLSelectElement>('rollFormat').value, noPlace: $<HTMLInputElement>('rollPlace').checked, noInfo: $<HTMLInputElement>('rollInfo').checked }); storeSaveChoice(choiceNow); repick(); };
 const stopRoll = () => { rollJob++; rollBox.close(); }; $('closeRoll').onclick = stopRoll; rollBox.addEventListener('cancel', () => { rollJob++; });
 const LOT = 10, LOT_BYTES = 150e6; type Picked = { s: RollShot; i: number }; let rest: Picked[] = [], failed: RollShot[] = [];
 saveRoll.onclick = async () => {
@@ -746,7 +754,7 @@ async function printAndSave(todo: Picked[]) {
         const c = await posed(r, shot, i + 1, size, stopped); return c && { blob: await encode(c, type, choiceNow.quality, choiceNow.noInfo ? null : exif, !$<HTMLInputElement>('rollPlace').checked), name };
       };
       const got = await make().catch((e) => { if (printer?.lost) return make(); throw e; }); if (!got || stopped()) break; // graphics taken away in the middle: once more with a new renderer
-      const { blob, name } = got, file = `${String(i + 1).padStart(2, '0')}-${name}-${fileTag(look.film)}.${EXT[type]}`;
+      const { blob, name } = got, file = `${String(i + 1).padStart(2, '0')}-${name}-${fileTag(look.film)}${size === '0' ? '' : '-' + size.replace(':', 'x')}.${EXT[type]}`;
       if (together) { files.push(new File([blob], file, { type: blob.type })); bytes += blob.size; } else { if (!(await saveFile(blob, file))) { declined = true; break; } await new Promise((r) => setTimeout(r, 250)); }
       done++; if (together && (files.length >= LOT || bytes > LOT_BYTES)) { rest = todo.slice(n + 1); break; }
     } catch (e) { if (e instanceof TapAgain) { files.push(e.file); rest = todo.slice(n + 1); break; } console.error(e); bad.push(s); }
@@ -773,10 +781,12 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey, words = String(getSelection() ?? '');
   if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); } else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'o') { e.preventDefault(); $('file').click(); } else if (mod && k === 's') { e.preventDefault(); $('save').click(); }
-  else if (mod && k === 'c' && !words) copyLook(); else if (!mod && k === 'l' && !(e.target as Element).matches('select') && innerWidth >= 1280) toast(document.body.classList.toggle('wideStage') ? 'Đã ẩn cột look. Bấm phím L lần nữa để hiện lại.' : 'Đã hiện lại cột look.');
+  else if (e.key === 'Escape' && !split.hidden) $('compare').click(); else if (mod && k === 'c' && !words) copyLook(); else if (!mod && k === 'l' && !(e.target as Element).matches('select') && innerWidth >= 1280) toast(document.body.classList.toggle('wideStage') ? 'Đã ẩn cột look. Bấm phím L lần nữa để hiện lại.' : 'Đã hiện lại cột look.');
   else if ((e.key === 'PageUp' || e.key === 'PageDown') && roll.length && $('roll').hidden) { e.preventDefault(); void stepRoll(e.key === 'PageUp' ? -1 : 1); }
   else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target as Element).matches('input,select,[role=radio],#split,#curve,#wheel')) {
-    e.preventDefault(); const ids = kids($('strip')).filter((c) => !c.hidden).map((c) => (c.firstElementChild as HTMLElement).dataset.id!), i = ids.indexOf(picked || look.film) + (e.key === 'ArrowLeft' ? -1 : 1); if (ids[i]) chooseFilm(ids[i]);
+    const d = e.key === 'ArrowLeft' ? -1 : 1, strip = (e.target as Element).closest('#strip'); // on the row of looks: the next look; anywhere else: the next photo of the roll
+    if (!strip && current && $('roll').hidden) { e.preventDefault(); return void stepRoll(d); } if (!strip && (e.target as Element).matches('button,a')) return;
+    e.preventDefault(); const ids = kids($('strip')).filter((c) => !c.hidden).map((c) => (c.firstElementChild as HTMLElement).dataset.id!), i = ids.indexOf(picked || look.film) + d; if (ids[i]) { chooseFilm(ids[i]); if (strip) frames.get(ids[i])?.focus(); }
   }
 });
 

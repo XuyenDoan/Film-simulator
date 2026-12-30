@@ -11,6 +11,8 @@ let hooks: Hooks; export const syncs: (() => void)[] = [];
 export const grabs: (() => void)[] = [];
 export function letGo() { const a = document.activeElement; if (a instanceof HTMLElement && a.classList.contains('typed')) a.blur(); for (const g of grabs) g(); document.body.classList.remove('dragging'); }
 export const connect = (h: Hooks) => { hooks = h; };
+/** The small signs that something was changed: also brought up to date after every edit. */
+export const marks: (() => void)[] = [], syncMarks = () => { for (const m of marks) m(); };
 export const syncAll = () => { for (const s of syncs) s(); };
 const signed = (min: number) => (v: number) => (min < 0 && v > 0 ? '+' : '') + v, EDGE = 24, START = 8;
 export const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.5 10a7.5 7.5 0 1 1-1 5"/></svg>';
@@ -53,6 +55,6 @@ export function section(tab: string, title: string, touched: () => boolean, ...c
   const b = el('button', { className: 'fold' }, el('span', { textContent: title }), el('i')), body = el('div', { className: 'body' }, ...content), s = el('section', {}, el('h2', {}, b), body); s.dataset.of = tab;
   const open = (on: boolean) => { s.classList.toggle('shut', !on); b.setAttribute('aria-expanded', String(on)); if (on) dispatchEvent(new CustomEvent('unfold', { detail: tab })); };
   b.onclick = () => open(s.classList.contains('shut')); open(tab === 'look' || tab === 'basic');
-  syncs.push(() => { const on = touched(); s.classList.toggle('touched', on); b.querySelector('i')!.textContent = on ? 'đã chỉnh' : ''; });
+  const mark = () => { const on = touched(); s.classList.toggle('touched', on); b.querySelector('i')!.textContent = on ? 'đã chỉnh' : ''; }; syncs.push(mark); marks.push(mark);
   $('panel').append(s); return s;
 }
