@@ -276,8 +276,9 @@ const opts = { concurrency: 4, timeout: 600000 };
     const { p, done } = await page(); await load(p, ['c.png', 'd.png', 'e.png']); await p.locator('.shot').nth(1).click(); await p.waitForFunction(() => document.querySelector('#fileName')!.textContent === 'd.png'); await film(p, 'Kodak Gold 200'); await set(p, { exposure: 40 }); await p.locator('#toRoll').click(); await p.locator('.mark').nth(2).click();
     const same = async () => { await says(p, /Đã lấy lại cuộn 3 ảnh/); assert.equal(await p.locator('.shot').count(), 3); assert.equal(await p.locator('.mark[aria-pressed=true]').count(), 1); await p.locator('#rollBack').click(); assert.equal(await p.locator('#fileName').textContent(), 'd.png'); assert.equal(await p.locator('#exposure').inputValue(), '40'); assert.equal(await p.locator('.frame[aria-pressed=true]').getAttribute('title'), 'Kodak Gold 200'); await p.locator('#toRoll').click(); };
     await p.locator('#rollClear').click(); await p.locator('#toast button').click(); await same();
-    await load(p, ['x.png', 'y.png']).catch(() => {}); await p.locator('#toast button', { hasText: 'Lấy lại cuộn cũ' }).click(); await same();
-    await p.waitForTimeout(1500); await p.reload(); await p.locator('#againOpen').click(); await says(p, /Đã mở lại cuộn 3 ảnh/); await done();
+    await load(p, ['x.png', 'y.png']); const from = await p.evaluate(() => Date.now()); await p.locator('#toast button', { hasText: 'Lấy lại cuộn cũ' }).click(); await same();
+    for (let i = 0, whole = false; !whole; i++) { assert.ok(i < 600, 'never stored'); await p.waitForTimeout(100); whole = await p.evaluate((from) => new Promise<boolean>((r) => { const o = indexedDB.open('film-look-lab', 1); o.onsuccess = () => { const g = o.result.transaction('roll').objectStore('roll').get('meta'); g.onsuccess = () => { o.result.close(); r(g.result?.shots.length === 3 && g.result.at >= from); }; }; }), from); }
+    await p.reload(); await p.locator('#againOpen').click(); await says(p, /Đã mở lại cuộn 3 ảnh/); await done();
   });
   job('retest: see-through parts of a picture become white; an empty picture from the browser is refused', async () => {
     const { p, done } = await page(), i = new PNG({ width: 60, height: 40 }); for (let k = 0; k < i.data.length; k += 4) i.data.set((k / 4) % 60 < 30 ? [0, 0, 0, 0] : [90, 90, 90, 255], k);
