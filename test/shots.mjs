@@ -1,10 +1,10 @@
 // Layout check at real screen sizes; writes screenshots to the folder given.
-import { chromium } from 'playwright-core'; import { pathToFileURL } from 'node:url'; import path from 'node:path';
+import { chromium } from 'playwright-core'; import { pathToFileURL } from 'node:url'; import path from 'node:path'; import os from 'node:os';
 const dir = process.argv[2], url = pathToFileURL(path.resolve(process.env.PAGE ?? 'film-look-lab.html')).href;
 const b = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
 const sizes = { desktop: [1440, 900], pane: [1024, 700], tablet: [768, 1024], phone: [390, 844], mid: [390, 664], small: [360, 640], tiny: [360, 560], sideways: [844, 390] }; let bad = 0;
-await Promise.all(Object.entries(sizes).map(async ([n, [width, height]]) => {
-  const mobile = width < 900 , c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile }), p = await c.newPage(), errs = [];
+const todo = Object.entries(sizes), one = async ([n, [width, height]]) => {
+  const mobile = width < 900 , c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, isMobile: mobile }), p = await c.newPage(), errs = []; c.setDefaultTimeout(120000);
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await p.goto(url);
   await p.waitForFunction(() => document.querySelector('#info').textContent);
@@ -60,5 +60,6 @@ await Promise.all(Object.entries(sizes).map(async ([n, [width, height]]) => {
   const offer = await p.evaluate(() => { const s = document.querySelector('#stage').getBoundingClientRect(), g = document.querySelector('#again'), q = g.getBoundingClientRect(), out = []; if (q.top < s.top || q.bottom > s.bottom || q.left < s.left || q.right > s.right) out.push('does not fit the stage'); for (const e of g.querySelectorAll('button')) if (e.scrollWidth > e.clientWidth + 1) out.push('text cut: ' + e.textContent); for (const i of ['viewTools']) { const w = document.getElementById(i).getBoundingClientRect(); if (q.left < w.right && w.left < q.right && q.top < w.bottom && w.top < q.bottom) out.push('covers ' + i); } return out; }); if (offer.length) { bad++; console.log(n, 'again', offer); }
   if (errs.length) { bad++; console.log(n, 'errors', errs); }
   await c.close();
-}));
+};
+await Promise.all(Array.from({ length: os.availableParallelism() > 4 ? todo.length : 2 }, async () => { for (let s; (s = todo.shift()); ) await one(s); })); // few at a time on a small machine
 await b.close(); console.log(bad ? 'LAYOUT PROBLEMS: ' + bad : 'layout ok at ' + Object.keys(sizes).join(', ')); process.exitCode = bad ? 1 : 0;

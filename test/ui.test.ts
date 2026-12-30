@@ -1,5 +1,5 @@
 // Drives the built page in Edge or Chrome. Independent pages, so the tests run side by side.
-import test, { after, before } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+import test, { after, before } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core'; import { PNG } from 'pngjs';
 import { choose, fullFn, neutral, type Look } from '../src/engine/look.ts'; import { deltaE2000, srgbToLab, type RGB } from '../src/engine/color.ts'; import { parseCube, sample } from '../src/engine/lut.ts'; import { readExif, readShot } from '../src/engine/files.ts'; import { z50 } from './exif.ts';
 
@@ -18,7 +18,7 @@ const png = (w: number, h: number, f: (x: number, y: number) => number[]) => { c
 const chart = png(512, 128, (x, y) => { const k = (y >> 3) * 64 + (x >> 3); return [(k * 37) % 256, (k * 91 + 40) % 256, (k * 151 + 90) % 256]; });
 // SHARD=2/4 runs the second quarter: without a graphics card the pages are slow, so the pipeline spreads them over machines.
 const [part, parts] = (process.env.SHARD ?? '1/1').split('/').map(Number), jobs: [string, () => Promise<void>][] = [], job = (name: string, fn: () => Promise<void>) => { jobs.push([name, fn]); };
-const opts = { concurrency: 4, timeout: 240000 };
+const opts = { concurrency: 4, timeout: 600000 };
 
   job('no film, no sliders: saved pixels equal the photo', async () => {
     const { p, done } = await page(); await open(p, 'chart.png', chart, /Đã mở/); await film(p, 'Gốc');
@@ -355,12 +355,14 @@ const opts = { concurrency: 4, timeout: 240000 };
   // ---- faults found when the fixes were checked again
   /** Photos open late, as on a slow phone. */
   const slowly = (p: Page, ms: number) => p.evaluate((n) => { const w = window as unknown as { real?: typeof createImageBitmap }; const real = (w.real ??= window.createImageBitmap.bind(window)); window.createImageBitmap = (async (...a: Parameters<typeof createImageBitmap>) => { if (a[0] instanceof Blob) await new Promise((r) => setTimeout(r, n)); return real(...a); }) as typeof createImageBitmap; }, ms);
+  /** Photos stay unopened until `free`, however slow the computer is. */
+  const gate = (p: Page) => p.evaluate(() => { const w = window as unknown as { real?: typeof createImageBitmap; free: () => void }, real = (w.real ??= window.createImageBitmap.bind(window)), shut = new Promise<void>((r) => { w.free = r; }); window.createImageBitmap = (async (...a: Parameters<typeof createImageBitmap>) => { if (a[0] instanceof Blob) await shut; return real(...a); }) as typeof createImageBitmap; }), free = (p: Page) => p.evaluate(() => (window as unknown as { free: () => void }).free());
   const named = (p: Page, n: string) => p.waitForFunction((q) => document.querySelector('#fileName')!.textContent === q, n), grip = async (p: Page, id: string) => { const l = p.locator(`.track:has(#${id})`); await l.scrollIntoViewIfNeeded(); const r = (await l.boundingBox())!, y = r.y + r.height / 2; await p.mouse.move(r.x + r.width / 2, y); await p.mouse.down(); await p.mouse.move(r.x + r.width * 0.75, y, { steps: 4 }); return () => p.mouse.move(r.x + r.width * 0.9, y, { steps: 4 }); };
   job('recheck: a slider still held when the next photo comes belongs to the photo before', async () => {
-    const { p, done } = await page(), v = (id: string) => p.locator('#' + id).inputValue(); await load(p, ['a.png', 'b.png']); await view(p, 0, 'a.png'); await slowly(p, 4000);
-    await p.keyboard.press('PageDown'); const more = await grip(p, 'exposure'), held = await v('exposure'); assert.ok(+held > 50, held); assert.equal(await p.locator('#fileName').textContent(), 'a.png'); await named(p, 'b.png'); await more(); await p.mouse.up(); assert.equal(await v('exposure'), '0');
-    await slowly(p, 0); await p.keyboard.press('PageUp'); await named(p, 'a.png'); assert.equal(await v('exposure'), held); await p.locator('#undo').click(); assert.equal(await v('exposure'), '0');
-    await open(p, 'one.png', grey(90), /Đã mở one/); await p.locator('#panel section:has(#contrast) .fold').click(); await slowly(p, 4000); await p.locator('#file').setInputFiles({ name: 'two.png', mimeType: 'image/png', buffer: grey(60) }); const again = await grip(p, 'contrast'), c = await v('contrast'); assert.ok(+c > 20, c); await named(p, 'two.png'); await again(); await p.mouse.up(); assert.equal(await v('contrast'), c); await p.locator('#undo').click(); assert.equal(await v('contrast'), '0'); await done();
+    const { p, done } = await page(), v = (id: string) => p.locator('#' + id).inputValue(); await load(p, ['a.png', 'b.png']); await view(p, 0, 'a.png'); await gate(p);
+    await p.keyboard.press('PageDown'); const more = await grip(p, 'exposure'), held = await v('exposure'); assert.ok(+held > 50, held); assert.equal(await p.locator('#fileName').textContent(), 'a.png'); await free(p); await named(p, 'b.png'); await more(); await p.mouse.up(); assert.equal(await v('exposure'), '0');
+    await p.keyboard.press('PageUp'); await named(p, 'a.png'); assert.equal(await v('exposure'), held); await p.locator('#undo').click(); assert.equal(await v('exposure'), '0');
+    await open(p, 'one.png', grey(90), /Đã mở one/); await p.locator('#panel section:has(#contrast) .fold').click(); await gate(p); await p.locator('#file').setInputFiles({ name: 'two.png', mimeType: 'image/png', buffer: grey(60) }); const again = await grip(p, 'contrast'), c = await v('contrast'); assert.ok(+c > 20, c); await free(p); await named(p, 'two.png'); await again(); await p.mouse.up(); assert.equal(await v('contrast'), c); await p.locator('#undo').click(); assert.equal(await v('contrast'), '0'); await done();
   });
   job('recheck: undo right after a step button can be redone', async () => {
     const { p, done } = await page(), v = () => p.locator('#exposure').inputValue(), plus = p.locator('.row:has(#exposure) .nudge').last(); await open(p, 'a.png', grey(90), /Đã mở a/); await set(p, { contrast: 9 }); /* so that undo is ready at once */ await plus.click(); await p.locator('#undo').click(); assert.equal(await v(), '0'); await p.locator('#redo').click(); assert.equal(await v(), '5');
@@ -472,4 +474,4 @@ const opts = { concurrency: 4, timeout: 240000 };
     await open(p, 'long.png', png(9000, 30, () => [90, 90, 90]), /Đã mở long/); await p.waitForTimeout(500); await open(p, 'thin.png', png(12, 5000, () => [90, 90, 90]), /Đã mở thin/); const f = await save(p, '#savePhoto'); assert.ok(f.data.length > 100); await done();
   });
 
-test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); await Promise.all(mine.map(([name, fn]) => t.test(name, fn))); });
+test('app in the browser', opts, async (t) => { const mine = jobs.filter((_, i) => i % parts === part - 1); assert.ok(mine.length); const next = async () => { for (let j; (j = mine.shift()); ) await t.test(...j); }; await Promise.all(Array.from({ length: os.availableParallelism() > 4 ? mine.length : 4 }, next)); }); // a small machine without a graphics card gets four pages at a time
