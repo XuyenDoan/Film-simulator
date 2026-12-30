@@ -31,28 +31,26 @@ export function labToSrgb(l: RGB): RGB {
   ];
 }
 
-export function srgbToOklab(c: RGB): RGB {
-  const r = toLinear(c[0]), gr = toLinear(c[1]), b = toLinear(c[2]);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * gr + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * gr + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * gr + 0.6299787005 * b);
+export function linearToOklab(c: RGB): RGB {
+  const l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+  const m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+  const s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
   return [
     0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
     1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
 }
+export const srgbToOklab = (c: RGB): RGB => linearToOklab([toLinear(c[0]), toLinear(c[1]), toLinear(c[2])]);
 
-export function oklabToSrgb(o: RGB): RGB {
+/** Not clipped: values outside 0..1 are colours the screen cannot show. */
+export function oklabToLinear(o: RGB): RGB {
   const l = (o[0] + 0.3963377774 * o[1] + 0.2158037573 * o[2]) ** 3;
   const m = (o[0] - 0.1055613458 * o[1] - 0.0638541728 * o[2]) ** 3;
   const s = (o[0] - 0.0894841775 * o[1] - 1.291485548 * o[2]) ** 3;
-  return [
-    toSrgb(clamp01(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
-    toSrgb(clamp01(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
-    toSrgb(clamp01(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)),
-  ];
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
+export function oklabToSrgb(o: RGB): RGB { const c = oklabToLinear(o); return [toSrgb(clamp01(c[0])), toSrgb(clamp01(c[1])), toSrgb(clamp01(c[2]))]; }
 
 /** CIEDE2000 between two Lab colours */
 export function deltaE2000(a: RGB, b: RGB): number {

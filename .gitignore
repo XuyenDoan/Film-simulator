@@ -1,3 +1,5 @@
 node_modules/
 film-look-lab.html
 *.log
+# describes people in private photos
+docs/studio/reviews/PORTRAIT_EXPERT.md

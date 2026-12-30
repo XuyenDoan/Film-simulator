@@ -3,7 +3,9 @@ import { deltaE2000, labToSrgb, oklabToSrgb, srgbToLab, srgbToOklab, type RGB } 
 import { FILMS, filmFn, filmById } from '../src/engine/film.ts';
 import { bake, parseCube, sample, writeCube } from '../src/engine/lut.ts';
 import { applyGain, bakeFull, colourFn, fullFn, gains, neutral, sanitize, toneFn, withGrain, type Look } from '../src/engine/look.ts';
-import { cleanExif, embeddedJpegs, insertExif, readExif } from '../src/engine/files.ts';
+import { embeddedJpegs, insertExif, readExif, readShot } from '../src/engine/files.ts';
+import { cleanExif, finishJpeg, hasPlace, hasProfile, pictureSize, srgbProfile } from '../src/engine/exif.ts';
+import { exifApp1 } from './exif.ts';
 
 const grid = (n: number) => { const o: RGB[] = []; for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) o.push([r / (n - 1), g / (n - 1), b / (n - 1)]); return o; };
 const look = (o: Partial<Look>): Look => ({ ...neutral(), ...o });
@@ -78,11 +80,31 @@ test('EXIF and RAW preview handling', () => {
   const tiff = Buffer.alloc(26); tiff.write('II'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4); tiff.writeUInt16LE(1, 8); tiff.writeUInt16LE(0x112, 10); tiff.writeUInt16LE(3, 12); tiff.writeUInt32LE(1, 14); tiff.writeUInt16LE(6, 18); tiff.writeUInt32LE(99, 22);
   const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 34]), Buffer.from('Exif\0\0'), tiff]), jpg = Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, 0, 3, 1, 0xff, 0xda, 0, 2, 0xff, 0xd9]);
   const got = readExif(insertExif(jpg, app1)); assert.deepEqual(Buffer.from(got!), app1); assert.equal(readExif(jpg), null);
-  const c = Buffer.from(cleanExif(got!)!); assert.equal(c.readUInt16LE(28), 1); assert.equal(c.readUInt32LE(32), 0);
+const c = Buffer.from(cleanExif(got!)!); assert.equal(c.readUInt16LE(28), 1);
   // RAW: IFD0 (orientation 8) -> SubIFD with a JPEG
   const big = Buffer.concat([Buffer.from(jpg), Buffer.alloc(200)]), raw = Buffer.alloc(100 + big.length); raw.write('II'); raw.writeUInt16LE(42, 2); raw.writeUInt32LE(8, 4);
   const tag = (p: number, t: number, type: number, v: number) => { raw.writeUInt16LE(t, p); raw.writeUInt16LE(type, p + 2); raw.writeUInt32LE(1, p + 4); raw.writeUInt32LE(v, p + 8); };
   raw.writeUInt16LE(2, 8); tag(10, 0x112, 3, 8); tag(22, 0x14a, 4, 40); raw.writeUInt16LE(2, 40); tag(42, 0x201, 4, 100); tag(54, 0x202, 4, big.length); big.copy(raw, 100);
   const j = embeddedJpegs(raw); assert.equal(j.length, 1); assert.equal(j[0].length, big.length + 36); assert.equal(readExif(j[0])![29], 8);
   assert.deepEqual(embeddedJpegs(Buffer.from('not a raw file at all')), []);
+});
+
+test('saved metadata: camera data stays; place, thumbnail and maker note are gone from the bytes', () => {
+  // A Nikon-like block with, added to it: GPS, a maker note and a thumbnail of the uncropped photo.
+  const base = exifApp1({ model: 'NIKON Z50_2', taken: '2026:05:01 10:00:00', iso: 400, f: [17, 10], t: [10, 2500], mm: [350, 10] }), b = Buffer.concat([base, Buffer.alloc(300)]), t = 10; b[2] = (b.length - 2) >> 8; b[3] = (b.length - 2) & 255;
+  const at = base.length - t, put = (o: number, k: number, type: number, n: number, v: number) => { b.writeUInt16LE(k, t + o); b.writeUInt16LE(type, t + o + 2); b.writeUInt32LE(n, t + o + 4); b.writeUInt32LE(v, t + o + 8); };
+  // main directory moved to the end so that it can grow: model, orientation 6, exif, gps; then the thumbnail's directory
+  const model = b.readUInt32LE(t + 18); b.writeUInt32LE(at, t + 4); b.writeUInt16LE(4, t + at); put(at + 2, 0x110, 2, 12, model); put(at + 14, 0x112, 3, 1, 6); put(at + 26, 0x8769, 4, 1, 60); put(at + 38, 0x8825, 4, 1, at + 60); b.writeUInt32LE(at + 100, t + at + 50);
+  b.writeUInt16LE(2, t + at + 60); put(at + 62, 1, 2, 2, 0x4e); put(at + 74, 2, 5, 3, at + 180); b.write('GPSPLACE-GPSPLACE-GPSPL!', t + at + 180); b.writeUInt16LE(1, t + at + 100); put(at + 102, 0x201, 4, 1, at + 210); b.write('THUMBNAIL-OF-THE-WHOLE-PHOTO', t + at + 210);
+  b.writeUInt16LE(6, t + 60); put(122, 0x927c, 7, 20, at + 250); b.write('MAKERNOTE-SECRET-GPS', t + at + 250);
+  assert.ok(hasPlace(b)); const bare = Buffer.from(cleanExif(b)!), kept = Buffer.from(cleanExif(b, true)!);
+  for (const s of ['GPSPLACE', 'THUMBNAIL', 'MAKERNOTE']) assert.ok(!bare.includes(s), s); assert.ok(!hasPlace(bare)); assert.ok(kept.includes('GPSPLACE') && hasPlace(kept) && !kept.includes('THUMBNAIL') && !kept.includes('MAKERNOTE'));
+  assert.deepEqual(readShot(bare, 10), readShot(b, 10)); assert.ok(readShot(bare, 10)); assert.deepEqual(Buffer.from(cleanExif(bare)!), bare); for (const bad of [new Uint8Array(4), b.subarray(0, 30), new Uint8Array(60)]) assert.doesNotThrow(() => cleanExif(bad));
+  // noise in the block may lose data but never crash
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 3000; i++) { const x = Uint8Array.from(b); for (let k = 0; k < 6; k++) x[10 + Math.floor(rnd() * (x.length - 10))] = Math.floor(rnd() * 256); cleanExif(x, true); readShot(x, 10); }
+});
+test('a saved JPEG carries a colour profile once; sizes are read before decoding', () => {
+  const jpg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc0, 0, 11, 8, 0, 9, 0, 16, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0xff, 0xd9]), app1 = cleanExif(exifApp1({ model: 'X', taken: '2026:05:01 10:00:00', iso: 1, f: [1, 1], t: [1, 1], mm: [1, 1] }));
+  const a = finishJpeg(jpg, null), b = finishJpeg(jpg, app1); assert.ok(hasProfile(a) && hasProfile(b) && !hasProfile(jpg)); assert.equal(finishJpeg(a, null).length, a.length); assert.equal(b[3], 0xe1); assert.equal(a[3], 0xe0);
+  const icc = Buffer.from(srgbProfile()); assert.equal(icc.readUInt32BE(0), icc.length); assert.equal(icc.toString('latin1', 36, 40), 'acsp'); assert.deepEqual(pictureSize(b), [16, 9]); assert.equal(pictureSize(new Uint8Array(9)), null);
 });

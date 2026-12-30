@@ -91,7 +91,7 @@ export interface Print { canvas: HTMLCanvasElement; marked: boolean }
 export function contactSheet(prints: Print[], film: string, note: string, u = 14): HTMLCanvasElement {
   const n = prints.length, cols = n > 16 ? 6 : n > 6 ? 4 : Math.min(n, 3), rows = Math.ceil(n / cols), edge = 8, head = 12, c = document.createElement('canvas');
   c.width = (cols * 38 + 2 * edge) * u; c.height = (head + rows * 38 - 3 + edge) * u;
-  const x = c.getContext('2d'); if (!x) throw new Error('Không đủ bộ nhớ để tạo tờ contact sheet.');
+  const x = c.getContext('2d'); if (!x) throw new Error('Không đủ bộ nhớ để tạo tờ ảnh cả cuộn.');
   x.fillStyle = '#f4f4f2'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#171717'; x.textBaseline = 'middle';
   x.textAlign = 'left'; fitText(x, film, 800, 4.6 * u, cols * 20 * u); x.fillText(film, edge * u, 7 * u); x.textAlign = 'right'; fitText(x, note, 500, 3 * u, cols * 16 * u); x.fillText(note, c.width - edge * u, 7 * u);
   prints.forEach((p, i) => {

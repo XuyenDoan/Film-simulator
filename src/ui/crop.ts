@@ -1,8 +1,11 @@
 /** The full-screen crop and straighten editor. */
 import { cropSize, dragCrop, drawTurned, fitCrop, flipCrop, shapeCrop, swapCrop, turnCrop, turnedSize, wholePhoto, type Crop } from '../engine/crop.ts';
 
+import { arrows } from './dom.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SHAPES: [string, string, number][] = [['free', 'Tự do', 0], ['photo', 'Như gốc', 0], ['1', '1:1', 1], ['5:4', '5:4', 5 / 4], ['4:3', '4:3', 4 / 3], ['3:2', '3:2', 3 / 2], ['16:9', '16:9', 16 / 9]];
+const SHAPES: [string, string, number][] = [['free', 'Tự do', 0], ['photo', 'Như gốc', 0], ['1', '1:1', 1], ['4:5', '4:5', 4 / 5], ['9:16', '9:16', 9 / 16], ['5:4', '5:4', 5 / 4], ['4:3', '4:3', 4 / 3], ['3:2', '3:2', 3 / 2], ['16:9', '16:9', 16 / 9]];
+/** The same shape lying down or standing up, when it has a button of its own. */
+const partner = (id: string) => { const t = id.split(':').reverse().join(':'); return t !== id && SHAPES.some(([k]) => k === t) ? t : ''; };
 const box = $<HTMLDialogElement>('cropBox'), view = $<HTMLCanvasElement>('cropView'), slide = $<HTMLInputElement>('angle'), done = $<HTMLButtonElement>('cropDone');
 
 let img: HTMLCanvasElement | null = null, pw = 0, ph = 0, shape = 'free', ratio = 0, turning = 0, use: (c: Crop) => Promise<void> = async () => {};
@@ -35,13 +38,14 @@ new ResizeObserver(draw).observe(view);
 
 for (const [id, text, r] of SHAPES) {
   const b = document.createElement('button'); b.textContent = text; b.dataset.id = id; b.setAttribute('role', 'radio'); $('shapes').append(b);
-  b.onclick = () => { const c = now(), [W, H] = size(); if (id === 'free') wish = c; shape = id; ratio = id === 'photo' ? W / H : r && c.w * W < c.h * H * 0.999 ? 1 / r : r; sync(); };
+  b.onclick = () => { const c = now(), [W, H] = size(); if (id === 'free') wish = c; shape = id; ratio = id === 'photo' ? W / H : r && !partner(id) && c.w * W < c.h * H * 0.999 ? 1 / r : r; sync(); };
 }
+arrows($('shapes'));
 const setAngle = (v: number) => { wish = { ...wish, angle: Math.round(v * 10) / 10 }; clearTimeout(turning); turning = window.setTimeout(() => { turning = 0; draw(); }, 500); sync(); };
 slide.oninput = () => setAngle(+slide.value); $('angleOut').onclick = () => setAngle(0);
-$('cropTurn').onclick = () => { wish = turnCrop(wish); if (ratio) ratio = 1 / ratio; sync(); };
+$('cropTurn').onclick = () => { wish = turnCrop(wish); if (ratio) ratio = 1 / ratio; shape = partner(shape) || shape; sync(); };
 $('cropFlip').onclick = () => { wish = flipCrop(wish); sync(); };
-$('cropSwap').onclick = () => { wish = swapCrop(wish, ...size()); if (ratio) ratio = 1 / ratio; if (shape === 'photo') shape = 'free'; sync(); };
+$('cropSwap').onclick = () => { wish = swapCrop(wish, ...size()); if (ratio) ratio = 1 / ratio; shape = shape === 'photo' ? 'free' : partner(shape) || shape; sync(); };
 $('cropReset').onclick = () => { wish = wholePhoto(); shape = 'free'; ratio = 0; sync(); };
 
 let grab: { id: number; x: number; y: number; hx: number; hy: number; from: Crop; z: number } | null = null;

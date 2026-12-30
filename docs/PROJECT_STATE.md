@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-24 (SESSION_004)
+Cập nhật: 2026-12-30 (SESSION_005)
 
 ## Mục tiêu
 
@@ -8,6 +8,7 @@ Tạo màu film cho ảnh JPEG/NEF (máy chính: Nikon Z50II), dùng trên máy 
 
 ## Hiện tại
 
+- **Bản studio** (nhánh `studio`, chỉ trên máy, chưa commit, chưa push): 39 look, chỉnh màu đầy đủ. Trạng thái và việc còn lại: `docs/studio/PROJECT_STATUS.md`. Các mục dưới đây tả bản đang chạy trên web.
 - Bản đang chạy: xem `/healthz` trên máy chủ hoặc GitHub Releases.
 - Mới nhất: chỉnh sáng riêng từng ảnh trong cuộn và mở lại cuộn đang dở (SESSION_004).
 - Tự triển khai hoạt động: push vào `main` → test → release → máy chủ tải về, khoảng 3–4 phút.
@@ -40,7 +41,7 @@ Tạo màu film cho ảnh JPEG/NEF (máy chính: Nikon Z50II), dùng trên máy 
 
 ## Bước tiếp theo
 
-Người dùng thử hai tính năng mới trên điện thoại thật. Các đề xuất khác:
+Chủ dự án quyết định có đưa bản studio lên web không. Các đề xuất khác:
 
 1. Người dùng thử ảnh thật từ Z50II và điện thoại thật, báo lỗi nếu có.
 2. Xuất `.NP3` cho Z50II: cần người dùng lưu một Picture Control từ NX Studio ra `.NP3` và chép vào `D:\Dev\Projects`.

@@ -1,4 +1,5 @@
-/** Reading photos and carrying their EXIF into the saved JPEG. */
+/** Reading photos, and the shooting data they carry. What goes into the saved file is decided in exif.ts. */
+import { pictureSize } from './exif.ts';
 
 const u16 = (d: DataView, o: number, le: boolean) => d.getUint16(o, le);
 
@@ -12,24 +13,6 @@ export function readExif(jpeg: Uint8Array): Uint8Array | null {
     p += 2 + len;
   }
   return null;
-}
-
-/**
- * EXIF for the edited picture: the pixels are already upright, so orientation becomes 1, and the old
- * thumbnail (IFD1) is unlinked because it would show the picture before editing.
- */
-export function cleanExif(app1: Uint8Array): Uint8Array | null {
-  const out = app1.slice(), d = new DataView(out.buffer), t = 10;
-  if (out.length < t + 14) return null;
-  const le = out[t] === 0x49;
-  if (u16(d, t + 2, le) !== 42) return null;
-  const ifd = t + d.getUint32(t + 4, le);
-  if (ifd + 2 > out.length) return null;
-  const n = u16(d, ifd, le);
-  if (ifd + 6 + n * 12 > out.length) return null;
-  for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(d, e, le) === 0x0112) d.setUint16(e + 8, 1, le); }
-  d.setUint32(ifd + 2 + n * 12, 0, le);
-  return out;
 }
 
 /** Put an EXIF segment right after the JPEG's start marker. */
@@ -95,24 +78,32 @@ export function embeddedJpegs(raw: Uint8Array): Uint8Array[] {
     .map(([o, l]) => { const j = raw.slice(o, o + l); return orientation > 1 && orientation < 9 && !readExif(j) ? insertExif(j, orientationExif(orientation)) : j; });
 }
 
+/** The most this app will try to open: larger files are turned down before they fill the memory. */
+export const LIMITS = { raw: 200e6, cube: 20e6, json: 5e6, pixels: 150e6 };
+export const tooBig = (file: File, max: number) => { if (file.size > max) throw new Error(`File ${file.name.slice(0, 60)} nặng ${Math.round(file.size / 1e6)} MB, quá mức ${Math.round(max / 1e6)} MB ứng dụng đọc được.`); };
+
+/** exif: the photo's own block, untouched; it must go through cleanExif before being saved. */
 export interface Photo { bitmap: ImageBitmap; name: string; exif: Uint8Array | null; shot: Shot | null; fromRaw: boolean }
 
 export async function openPhoto(file: File): Promise<Photo> {
   const name = file.name.replace(/\.[^.]+$/, '') || 'anh', isRaw = /\.(nef|nrw|dng|arw|cr2|pef|rw2)$/i.test(file.name);
   if (isRaw) {
+    tooBig(file, LIMITS.raw);
     const raw = new Uint8Array(await file.arrayBuffer());
     for (const j of embeddedJpegs(raw)) {
       try {
         const bitmap = await createImageBitmap(new Blob([j as BlobPart], { type: 'image/jpeg' })), e = readExif(j);
-        return { bitmap, name, exif: e && cleanExif(e), shot: readShot(raw, 0), fromRaw: true };
+        return { bitmap, name, exif: e, shot: readShot(raw, 0), fromRaw: true };
       } catch { /* not a displayable JPEG (e.g. lossless RAW data): try the next one */ }
     }
     throw new Error('Không tìm thấy ảnh JPEG trong file RAW này. Hãy xuất ảnh ra JPEG hoặc PNG rồi mở lại.');
   }
+  const head = new Uint8Array(await file.slice(0, 262144).arrayBuffer()), size = pictureSize(head);
+  if (size && size[0] * size[1] > LIMITS.pixels) throw new Error(`Ảnh ${size[0]} × ${size[1]} quá lớn. Ứng dụng mở được ảnh tới 150 triệu điểm ảnh.`);
   let bitmap: ImageBitmap;
   try { bitmap = await createImageBitmap(file); } catch {
     throw new Error(/\.(heic|heif)$/i.test(file.name) ? 'Trình duyệt này không đọc được HEIC. Hãy đổi ảnh sang JPEG rồi mở lại.' : 'Không đọc được file này. Hãy chọn ảnh JPEG, PNG, WebP hoặc NEF.');
   }
-  const exif = readExif(new Uint8Array(await file.slice(0, 262144).arrayBuffer()));
-  return { bitmap, name, exif: exif && cleanExif(exif), shot: exif && readShot(exif, 10), fromRaw: false };
+  const exif = readExif(head);
+  return { bitmap, name, exif, shot: exif && readShot(exif, 10), fromRaw: false };
 }

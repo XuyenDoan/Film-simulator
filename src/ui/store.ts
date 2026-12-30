@@ -30,12 +30,24 @@ export function unpackCube(x: unknown): Cube | null {
   } catch { return null; }
 }
 const list = (k: string) => { const v = get(k); return Array.isArray(v) ? v : []; };
-export const loadLook = () => { const v = get('fll.look'); return v ? sanitize(v) : null; };
-export const storeLook = (l: Look) => put('fll.look', l);
+// Version 2 has its own keys: a page of the old version still open, or gone back to, would drop the new settings and write the rest back. The old keys stay as they are.
+const either = (k: string) => get('fll.v2.' + k) ?? get('fll.' + k);
+export const loadLook = () => { const v = either('look'); if (!v) return null; if (!('skin' in (v as object))) put('fll.v2.oldskin', true); return sanitize(v); };
+/** The look on the stage is from before films held skin: it keeps its colour, but the next look brings its own skin. */
+export const oldSkin = () => get('fll.v2.oldskin') === true; export const endOldSkin = () => { put('fll.v2.oldskin', false); };
+export const storeLook = (l: Look) => put('fll.v2.look', l);
 export const loadFinish = () => sanitizeFinish(get('fll.finish'));
 export const storeFinish = (f: Finish) => put('fll.finish', { ...f, day: undefined });
-export const loadSaved = (): Saved[] => list('fll.looks').map((s) => ({ name: String(s?.name ?? 'Look').slice(0, 60), look: sanitize(s?.look) }));
-export const storeSaved = (s: Saved[]) => put('fll.looks', s);
+export const readSaved = (v: unknown): Saved[] => (Array.isArray(v) ? v : []).map((s) => ({ name: String(s?.name ?? 'Look').slice(0, 60), look: sanitize(s?.look) }));
+export const loadSaved = (): Saved[] => readSaved(either('looks'));
+export const storeSaved = (s: Saved[]) => put('fll.v2.looks', s);
+export const loadRecent = () => list('fll.v2.recent').filter((v): v is string => typeof v === 'string').slice(0, 12);
+export const storeRecent = (r: string[]) => put('fll.v2.recent', r);
+export const loadClip = () => { const v = get('fll.v2.clip'); return v ? sanitize(v) : null; };
+export const storeClip = (l: Look) => put('fll.v2.clip', l);
+export interface SaveChoice { type: string; quality: number; noPlace: boolean; noInfo: boolean }
+export const loadSaveChoice = (): SaveChoice => { const o = (get('fll.v2.save') ?? {}) as Partial<SaveChoice>; return { type: ['jpeg', 'png', 'webp'].includes(o.type!) ? o.type! : 'jpeg', quality: [100, 95, 92, 85, 75].includes(o.quality!) ? o.quality! : 92, noInfo: o.noInfo === true, noPlace: o.noPlace !== false }; };
+export const storeSaveChoice = (c: SaveChoice) => put('fll.v2.save', c);
 export const loadFavs = () => new Set(list('fll.favs').filter((v): v is string => typeof v === 'string'));
 export const storeFavs = (f: Set<string>) => put('fll.favs', [...f]);
 export const loadCubes = (): Cube[] => list('fll.cubes').map(unpackCube).filter((c): c is Cube => !!c);
